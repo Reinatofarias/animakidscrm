@@ -1,4 +1,5 @@
 const env = process.env;
+const emblem = '/media/mascote-carretinha.png';
 export const config = {
   host: env.HOST || '127.0.0.1',
   port: Number(env.PORT || 3000),
@@ -15,8 +16,8 @@ export const brand = {
   title: 'Leve a carretinha da Anima Kids Festa para a sua festa',
   description: 'Conte onde e quando será o evento para consultar a disponibilidade e solicitar um orçamento.',
   cta: 'Consultar disponibilidade e orçamento',
-  logo: asset(env.BRAND_LOGO),
-  mascot: asset(env.BRAND_MASCOT),
+  logo: asset(env.BRAND_LOGO || emblem),
+  mascot: asset(env.BRAND_MASCOT || emblem),
   hero: asset(env.BRAND_HERO),
   shareImage: asset(env.BRAND_SHARE_IMAGE) || '/compartilhar.svg',
   whatsapp: /^55[1-9]\d{10}$/.test(env.BUSINESS_WHATSAPP ?? '5569992374437') ? env.BUSINESS_WHATSAPP ?? '5569992374437' : '',
@@ -24,5 +25,9 @@ export const brand = {
   privacy: /^https:\/\//i.test(env.PRIVACY_URL || '') ? env.PRIVACY_URL : '',
   gallery: [] as { image: string; caption: string }[],
   testimonials: [] as { quote: string; attribution: string }[],
-  faq: [] as { question: string; answer: string }[]
+  faq: [
+    { question: 'Posso pedir orçamento sem ter a data definida?', answer: 'Sim. Marque “Ainda não defini a data” no formulário. Você pode combinar a data com a equipe depois.' },
+    { question: 'Como sei se a carretinha atende minha cidade?', answer: 'Informe a cidade no pedido de orçamento. A equipe verifica o atendimento e as condições para o endereço do evento.' },
+    { question: 'O pedido de orçamento já reserva a data?', answer: 'A reserva é confirmada com a equipe depois da consulta de disponibilidade e da aceitação da proposta.' }
+  ]
 };

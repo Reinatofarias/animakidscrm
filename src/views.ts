@@ -8,7 +8,7 @@ import { db } from './db.ts';
 export function h(value: unknown = '') {
   return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 }
-const wordmark = brand.logo ? `<img class="logo" src="${h(brand.logo)}" alt="Anima Kids Festa">` : '<span class="wordmark">Anima<span> Kids</span> Festa</span>';
+const wordmark = `<span class="brand-lockup">${brand.logo ? `<img class="logo" src="${h(brand.logo)}" alt="" width="54" height="54">` : '<span class="brand-symbol" aria-hidden="true">✦</span>'}<span class="wordmark">Anima <span>Kids</span> Festa</span></span>`;
 const option = (value: unknown, label: unknown, current: unknown) => `<option value="${h(value)}"${String(value) === String(current ?? '') ? ' selected' : ''}>${h(label)}</option>`;
 const stageOptions = (value: unknown) => Object.entries(stages).map(([key, label]) => option(key, label, value)).join('');
 const ownerOptions = (value: unknown) => owners().map(row => option(row.id, row.name, value)).join('');
@@ -22,10 +22,10 @@ export function layout(title: string, body: string, user?: User, home = false, q
   const image = config.publicUrl ? new URL(brand.shareImage, config.publicUrl).href : brand.shareImage;
   const nav = user
     ? '<a href="/crm">Visão geral</a><a href="/crm?view=lista">Lista</a><a href="/crm/agenda">Agenda</a><form method="post" action="/crm/sair"><button class="plain">Sair</button></form>'
-    : '<a href="/#experiencia">A experiência</a><a href="/#como-funciona">Como funciona</a>';
+    : '<a href="/#experiencia">A carretinha</a><a href="/#como-funciona">Como reservar</a><a href="/#duvidas">Dúvidas</a>';
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)} | Anima Kids Festa</title>
   ${home ? `<meta name="description" content="${h(brand.description)}"><meta property="og:title" content="${h(brand.title)}"><meta property="og:description" content="${h(brand.description)}"><meta property="og:image" content="${h(image)}"><meta property="og:type" content="website">` : ''}
-  <link rel="stylesheet" href="/styles.css"></head><body class="${user ? 'crm' : ''}"><a href="#conteudo" class="skip">Ir para o conteúdo</a><header class="site-header"><div class="wrap nav"><a href="${user ? '/crm' : '/'}" aria-label="Anima Kids Festa">${wordmark}</a><nav aria-label="Navegação principal">${nav}</nav>
+  <link rel="stylesheet" href="/styles.css"></head><body class="${user ? 'crm' : home ? 'home' : 'public-page'}"><a href="#conteudo" class="skip">Ir para o conteúdo</a><header class="site-header"><div class="wrap nav"><a href="${user ? '/crm' : '/'}" aria-label="Anima Kids Festa">${wordmark}</a><nav aria-label="Navegação principal">${nav}</nav>
   ${user ? `<span class="user-name">${h(user.name)}</span>` : `<a class="button small nav-cta" href="${h(quoteLink)}">Pedir orçamento</a>`}</div></header>
   <main id="conteudo">${body}</main><footer><div class="wrap footer"><a href="/">${wordmark}</a><span>Animação infantil para festas e eventos</span><a href="${h(brand.instagram)}">Instagram</a>${brand.whatsapp ? `<a href="${wa(brand.whatsapp)}">WhatsApp</a>` : ''}${brand.privacy ? `<a href="${h(brand.privacy)}">Política de privacidade</a>` : ''}</div></footer></body></html>`;
 }
@@ -35,24 +35,30 @@ export function landing(params: URLSearchParams) {
   for (const key of attributionKeys) if (params.get(key)) query.set(key, params.get(key)!.slice(0, 250));
   const link = '/orcamento?' + query;
   const cta = `<a class="button" href="${h(link)}">${h(brand.cta)}</a>`;
-  const art = brand.hero ? `<img class="hero-photo" src="${h(brand.hero)}" alt="Carretinha da Anima Kids Festa em um evento">` : '<div class="hero-art" aria-hidden="true"><span class="spark one">✦</span><span class="spark two">✦</span><span class="art-text">A festa<br><em>ganha vida!</em></span><span class="spark three">✦</span></div>';
+  const emblem = brand.mascot || brand.logo;
+  const art = `<div class="hero-stage ${brand.hero ? 'has-photo' : ''}">
+    <span class="stage-stars" aria-hidden="true"><i>✦</i><i>✷</i><i>✦</i></span>
+    ${brand.hero ? `<img class="hero-photo" src="${h(brand.hero)}" alt="Carretinha da Anima Kids Festa em um evento" fetchpriority="high">` : ''}
+    ${emblem ? `<img class="hero-emblem" src="${h(emblem)}" alt="Mascote da Anima Kids Festa com a carretinha" ${brand.hero ? '' : 'fetchpriority="high"'}>` : '<span class="stage-type" aria-hidden="true">Anima <em>Kids</em> Festa</span>'}
+  </div>`;
   const gallery = brand.gallery.map(item => `<figure><img loading="lazy" src="${h(item.image)}" alt="${h(item.caption)}"><figcaption>${h(item.caption)}</figcaption></figure>`).join('');
   const testimonials = brand.testimonials.map(item => `<blockquote>${h(item.quote)}<cite>${h(item.attribution)}</cite></blockquote>`).join('');
   const faq = brand.faq.map(item => `<details><summary>${h(item.question)}</summary><p>${h(item.answer)}</p></details>`).join('');
-  return layout(brand.title, `<section class="hero"><div class="wrap hero-grid"><div><p class="eyebrow">Animação infantil sobre rodas</p><h1>Leve a carretinha da <em>Anima Kids Festa</em> para a sua festa</h1><p class="intro">${h(brand.description)}</p>${cta}</div>${art}</div></section>
-  <section class="wrap section experience" id="experiencia"><div><p class="eyebrow">A experiência</p><h2>Uma carretinha de apresentações para o seu evento</h2></div><div><p class="intro">A Anima Kids Festa leva animação infantil a festas e eventos com uma carretinha de apresentações. Conte à equipe como você imagina a comemoração para conversar sobre a participação da Anima Kids Festa.</p>${brand.mascot ? `<img class="mascot" loading="lazy" src="${h(brand.mascot)}" alt="Mascote da Anima Kids Festa">` : ''}</div></section>
+  return layout(brand.title, `<section class="hero"><div class="wrap hero-grid"><div class="hero-copy"><p class="eyebrow">Carretinha para festas infantis</p><h1>A diversão chega <em>sobre rodas.</em></h1><p class="intro">Leve a carretinha da Anima Kids Festa para o seu evento. Informe a cidade e a data para consultar a disponibilidade.</p><div class="hero-actions">${cta}<a class="text-action" href="#experiencia">Conhecer a carretinha</a></div></div>${art}</div></section>
+  <section class="wrap section experience" id="experiencia"><div><h2>Um parque de diversões em miniatura</h2><p class="intro">A carretinha reúne atrações para brincar em um só lugar. Conte à equipe onde será a festa para conferir as condições de instalação no seu espaço.</p></div>
+  <ul class="feature-grid" aria-label="Atrações da carretinha"><li><span class="feature-symbol" aria-hidden="true">↷</span><strong>Escorregador</strong></li><li><span class="feature-symbol" aria-hidden="true">●</span><strong>Piscina de bolinhas</strong></li><li><span class="feature-symbol" aria-hidden="true">◎</span><strong>Túnel de atividades</strong></li></ul></section>
   ${gallery || testimonials ? `<section class="wrap section"><h2>A Anima Kids Festa nos eventos</h2><div class="steps">${gallery}${testimonials}</div></section>` : ''}
-  <section class="how" id="como-funciona"><div class="wrap section"><h2>Como contratar</h2><div class="steps">
-  <article><h3>Envie os dados do evento</h3><p>Informe a cidade, a data se já souber e o WhatsApp para contato.</p></article>
-  <article><h3>Consulte a disponibilidade</h3><p>A equipe entra em contato pelo WhatsApp informado para conversar sobre o evento.</p></article>
-  <article><h3>Receba a proposta</h3><p>Confira as condições com a equipe antes de confirmar a contratação.</p></article></div></div></section>
-  ${faq ? `<section class="wrap section"><h2>Perguntas frequentes</h2>${faq}</section>` : ''}
-  <section class="wrap section"><div class="final-cta"><h2>Vamos conversar sobre a sua festa?</h2>${cta}</div></section>`, undefined, true, link);
+  <section class="how" id="como-funciona"><div class="wrap section"><h2>Como reservar a carretinha</h2><ol class="steps booking-steps">
+  <li><h3>Conte sobre a festa</h3><p>Informe a cidade, o tipo de evento e seu WhatsApp.</p></li>
+  <li><h3>Confira a disponibilidade</h3><p>A equipe conversa com você pelo WhatsApp para verificar a data e o local.</p></li>
+  <li><h3>Confirme a contratação</h3><p>Confira a proposta e combine os detalhes com a equipe.</p></li></ol></div></section>
+  ${faq ? `<section class="wrap section faq" id="duvidas"><div><h2>Dúvidas frequentes</h2>${brand.whatsapp ? `<a class="text-action" href="${wa(brand.whatsapp)}">Perguntar pelo WhatsApp</a>` : ''}</div><div>${faq}</div></section>` : ''}
+  <section class="wrap closing"><div class="final-cta"><h2>A carretinha pode ir à sua festa?</h2>${cta}</div></section>`, undefined, true, link);
 }
 
 export function quote(values: Fields, error?: string) {
   const hidden = ['request_id', 'origin', ...attributionKeys].map(key => `<input type="hidden" name="${key}" value="${h(values[key])}">`).join('');
-  return layout('Solicitar orçamento', `<section class="wrap section quote-grid"><div><a href="/" class="back">Voltar à página inicial</a><h1>Conte sobre a sua festa</h1><p class="intro">Envie os dados para a equipe consultar a disponibilidade e conversar com você pelo WhatsApp.</p></div>
+  return layout('Solicitar orçamento', `<section class="wrap section quote-grid"><div class="quote-intro"><a href="/" class="back">Voltar à página inicial</a><h1>Conte sobre a sua festa</h1><p class="intro">Envie os dados para a equipe consultar a disponibilidade e conversar com você pelo WhatsApp.</p>${brand.mascot ? `<img class="quote-emblem" src="${h(brand.mascot)}" alt="" width="200" height="200">` : ''}</div>
   <form class="panel fields" action="/orcamento" method="post">${hidden}
   ${alert(error)}<label>Nome do responsável<input name="name" autocomplete="name" required minlength="2" maxlength="120" value="${h(values.name)}"></label>
   <label>WhatsApp com DDD<input type="tel" name="phone" autocomplete="tel" required maxlength="25" placeholder="(00) 00000-0000" value="${h(values.phone)}"></label>

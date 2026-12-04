@@ -24,7 +24,7 @@ Administradores podem atribuir e editar qualquer oportunidade. Atendentes podem 
 
 ## Marca e campanhas
 
-O número oficial e o Instagram já estão configurados. Coloque arquivos da marca em `public/media/` e configure as respectivas variáveis em `.env`, por exemplo `BRAND_HERO=/media/carretinha.webp`. Use as listas em `src/config.ts` para inserir galeria, depoimentos autorizados e respostas verificadas. A imagem de compartilhamento padrão usa a tipografia da página. Para redes sociais, configure `BRAND_SHARE_IMAGE` com uma imagem oficial PNG ou JPEG.
+O número oficial e o Instagram já estão configurados. O emblema padrão usa uma adaptação digital em fundo transparente da foto de referência fornecida. Para usar o arquivo original da marca ou incluir uma foto real da carretinha, adicione os arquivos em `public/media/` e configure `BRAND_LOGO`, `BRAND_MASCOT` e `BRAND_HERO` em `.env`, por exemplo `BRAND_HERO=/media/carretinha.webp`. Use as listas em `src/config.ts` para inserir galeria, depoimentos autorizados e respostas verificadas. A imagem de compartilhamento padrão usa a tipografia da página. Para redes sociais, configure `BRAND_SHARE_IMAGE` com uma imagem oficial PNG ou JPEG.
 
 A landing preserva as UTMs e o parâmetro `origem` ao abrir o formulário, inclusive em links diretos como `/orcamento?origem=cartao&utm_source=instagram`. A ficha distingue o caminho de entrada e os parâmetros da campanha.
 
