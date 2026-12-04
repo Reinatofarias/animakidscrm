@@ -53,8 +53,8 @@ h1 em { color: var(--purple); font-style: normal; }
 .skip:focus { top: 0; }
 :focus-visible { outline: 3px solid #9a47d6; outline-offset: 3px; }
 .hero { background: radial-gradient(ellipse at -15% 5%, #ffe5af 0, transparent 47%), var(--paper); }
-.hero-grid { display: grid; gap: 2rem; align-items: center; padding-block: clamp(2.7rem, 7vw, 5.8rem); }
-.hero-copy h1 { max-width: 12ch; margin-bottom: 1.2rem; }
+.hero-grid { display: grid; gap: 2rem; align-items: center; padding-block: clamp(2.4rem, 5vw, 5.2rem); }
+.hero-copy h1 { max-width: 16ch; margin-bottom: 1.2rem; font-size: clamp(2.55rem, 5.65vw, 5.3rem); }
 .hero-copy h1 em { display: block; }
 .eyebrow { display: inline-flex; align-items: center; gap: .5rem; padding: .3rem .7rem; border: 1px solid #e3c36c; border-radius: 99px; background: #fff3c5; font-weight: 750; color: var(--ink); font-size: .87rem; }
 .eyebrow::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: var(--purple); }
@@ -164,7 +164,7 @@ summary { cursor: pointer; min-height: 2.75rem; font-weight: 700; }
   .metrics { grid-template-columns: repeat(3, 1fr); }
 }
 @media (min-width: 48rem) {
-  .hero-grid { grid-template-columns: .9fr 1.1fr; gap: 3rem; }
+  .hero-grid { grid-template-columns: 1fr 1.08fr; gap: 2.5rem; }
   .experience, .detail-grid { grid-template-columns: 1fr 1fr; }
   .faq { grid-template-columns: .75fr 1.25fr; gap: 3rem; }
   .quote-grid { grid-template-columns: .82fr 1fr; gap: 3rem; }
