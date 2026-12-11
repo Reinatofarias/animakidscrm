@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
-  <rect width="1200" height="630" fill="#321451"/>
-  <path d="M1200 0v245l-285 385h-200Z" fill="#f10a65"/>
-  <path d="M1200 435v195h-174Z" fill="#55c8ff"/>
-  <ellipse cx="963" cy="315" rx="146" ry="181" fill="#ffe044" transform="rotate(18 963 315)"/>
+  <rect width="1200" height="630" fill="#152169"/>
+  <path d="M1200 0v245l-285 385h-200Z" fill="#EC035B"/>
+  <path d="M1200 435v195h-174Z" fill="#30C4F8"/>
+  <ellipse cx="963" cy="315" rx="146" ry="181" fill="#FEE504" transform="rotate(18 963 315)"/>
   <path d="M963 201q8 105 102 114-94 8-102 114-8-106-102-114 94-9 102-114Z" fill="#5e1bb0"/>
   <text x="95" y="281" font-family="Arial,sans-serif" font-weight="bold" font-size="80" fill="#fff">Anima Kids Festa</text>
   <text x="98" y="360" font-family="Arial,sans-serif" font-size="39" fill="#ffbad5">Animação infantil sobre rodas</text>

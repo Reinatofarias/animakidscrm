@@ -1,5 +1,9 @@
 import { db, transaction } from './db.ts';
+import type { Db, Row } from './db.ts';
 import type { User } from './auth.ts';
+import { FormError, pagePath, readAnswers } from './forms.ts';
+import type { CaptureForm } from './forms.ts';
+import { linkByCode } from './links.ts';
 
 export const stages = {
   new: 'Novo lead',
@@ -9,9 +13,8 @@ export const stages = {
   confirmed: 'Evento confirmado',
   lost: 'Perdido'
 };
-export const eventTypes = ['Festa infantil', 'Evento escolar', 'Evento corporativo', 'Outro'];
 export const utms = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'utm_source_platform', 'utm_creative_format', 'utm_marketing_tactic'];
-export const attributionKeys = [...utms, 'origem'];
+export const attributionKeys = [...utms, 'origem', 'l'];
 export type Fields = Record<string, string>;
 export class InputError extends Error {
   status = 422;
@@ -26,39 +29,46 @@ export function phoneNumber(value: string) {
   const national = digits.length > 11 && digits.startsWith('55') ? digits.slice(2) : digits;
   return /^[1-9][0-9](?:9[0-9]{8}|[2-5][0-9]{7})$/.test(national) ? '55' + national : '';
 }
-export function capture(fields: Fields) {
-  const { name, phone, city, date, unknown, type, notes = '', request_id } = fields;
+export async function capture(fields: Fields, form: CaptureForm) {
+  const { name, phone, city = '', date = '', unknown, type = '', notes = '', request_id } = fields;
+  const { config } = form;
   const normalized = phoneNumber(phone || '');
-  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(request_id || '')) throw new InputError('Recarregue a página para iniciar um novo pedido.');
-  if (!name || name.length < 2 || name.length > 120) throw new InputError('Informe o nome do responsável, com 2 a 120 caracteres.');
-  if (!normalized) throw new InputError('Informe um WhatsApp válido com DDD.');
-  if (!city || city.length < 2 || city.length > 100) throw new InputError('Informe a cidade do evento, com 2 a 100 caracteres.');
-  if (unknown !== '1' && !validDate(date || '')) throw new InputError('Informe uma data válida ou marque que ainda não definiu a data.');
-  if (!eventTypes.includes(type)) throw new InputError('Selecione o tipo de evento.');
-  if (notes.length > 1500) throw new InputError('Use até 1.500 caracteres nas observações.');
-  const origin = fields.origin === '/' ? '/' : '/orcamento';
-  const campaign = JSON.stringify(Object.fromEntries(attributionKeys.filter(key => fields[key]).map(key => [key, fields[key].slice(0, 250)])));
-  transaction(() => {
-    if (db.prepare('SELECT 1 FROM opportunities WHERE request_id=?').get(request_id)) return;
-    const contact = db.prepare('INSERT INTO contacts(name,phone) VALUES (?,?) ON CONFLICT(phone) DO UPDATE SET name=excluded.name RETURNING id')
-      .get(name, normalized)!;
-    const now = new Date().toISOString();
-    const result = db.prepare('INSERT INTO opportunities (request_id,contact_id,contact_name,city,event_date,event_type,notes,origin,campaign,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
-      .run(request_id, contact.id, name, city, unknown === '1' ? null : date, type, notes, origin, campaign, now);
-    db.prepare('INSERT INTO history (opportunity_id,kind,detail,created_at) VALUES (?,?,?,?)')
-      .run(result.lastInsertRowid, 'stage:new', stages.new, now);
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(request_id || '')) throw new FormError('Recarregue a página para iniciar um novo pedido.');
+  if (!name || name.length < 2 || name.length > 120) throw new FormError('Informe o nome do responsável, com 2 a 120 caracteres.', 'name');
+  if (!normalized) throw new FormError('Informe um WhatsApp válido com DDD. Exemplo: (69) 99999-0000.', 'phone');
+  if (config.city.enabled && (config.city.required || city) && (city.length < 2 || city.length > 100)) throw new FormError('Informe a cidade do evento, com 2 a 100 caracteres.', 'city');
+  const undecided = unknown === '1';
+  if (config.date.enabled && !undecided && (date || config.date.required) && !validDate(date)) {
+    throw new FormError('Informe uma data válida ou marque “Ainda não defini a data”.', 'date');
+  }
+  if (config.type.enabled && (type || config.type.required) && !config.type.options.includes(type)) throw new FormError('Selecione o tipo de evento.', 'type');
+  if (notes.length > 1500) throw new FormError('Use até 1.500 caracteres nas observações.', 'notes');
+  const answers = readAnswers(form, fields);
+  const origin = fields.origin === '/' ? '/' : pagePath(form.slug);
+  const link = fields.l ? await linkByCode(fields.l) : undefined;
+  const campaign = JSON.stringify(Object.fromEntries(attributionKeys.filter(key => key !== 'l' && fields[key]).map(key => [key, fields[key].slice(0, 250)])));
+  await transaction(async tx => {
+    // A mesma tentativa de envio (request_id) nunca cria duas oportunidades, mesmo com cliques simultâneos.
+    if (await tx.get('SELECT 1 FROM opportunities WHERE request_id=?', request_id.toLowerCase())) return;
+    const contact = (await tx.get('INSERT INTO contacts (name,phone) VALUES (?,?) ON CONFLICT (phone) DO UPDATE SET name=excluded.name RETURNING id', name, normalized))!;
+    const created = await tx.get(`INSERT INTO opportunities (request_id,contact_id,contact_name,city,event_date,event_type,notes,origin,campaign,form_id,answers,link_id)
+      VALUES (?,?,?,?,?,?,?,?,?::jsonb,?,?::jsonb,?) ON CONFLICT (request_id) DO NOTHING RETURNING id`,
+      request_id.toLowerCase(), contact.id, name, config.city.enabled ? city : '', config.date.enabled && !undecided && date ? date : null,
+      config.type.enabled ? type : '', config.notes.enabled ? notes : '', origin, campaign, form.id, JSON.stringify(answers), link?.id ?? null);
+    if (created) await tx.run('INSERT INTO history (opportunity_id,kind,detail) VALUES (?,?,?)', created.id, 'stage:new', stages.new + ' · ' + form.name);
   });
 }
 
-export const selectLead = 'SELECT o.*, c.phone, u.name AS owner FROM opportunities o JOIN contacts c ON c.id=o.contact_id LEFT JOIN users u ON u.id=o.owner_id';
-export const getLead = (id: number) => db.prepare(selectLead + ' WHERE o.id=?').get(id);
-export const owners = () => db.prepare('SELECT id,name FROM users ORDER BY name').all();
-export const canEdit = (user: User, lead: NonNullable<ReturnType<typeof getLead>>) =>
-  user.role === 'admin' || lead.owner_id === null || lead.owner_id === user.id;
+export const selectLead = 'SELECT o.*, c.phone, u.name AS owner, f.name AS form_name, f.slug AS form_slug, lk.name AS link_name FROM opportunities o JOIN contacts c ON c.id=o.contact_id LEFT JOIN users u ON u.id=o.owner_id LEFT JOIN forms f ON f.id=o.form_id LEFT JOIN links lk ON lk.id=o.link_id';
+export type Lead = Row;
+export const getLead = (id: number, tx: Db = db, lock = false) => tx.get(selectLead + ' WHERE o.id=?' + (lock ? ' FOR UPDATE OF o' : ''), id);
+export const owners = () => db.all('SELECT id,name FROM users WHERE active ORDER BY name');
+export const canEdit = (user: User, lead: Lead) =>
+  user.role === 'admin' || lead.owner_id === null || Number(lead.owner_id) === user.id;
 
-export function updateLead(id: number, fields: Fields, user: User) {
-  transaction(() => {
-    const lead = getLead(id);
+export async function updateLead(id: number, fields: Fields, user: User) {
+  await transaction(async tx => {
+    const lead = await getLead(id, tx, true);
     if (!lead) throw Object.assign(new Error('Oportunidade não encontrada.'), { status: 404 });
     if (!canEdit(user, lead)) throw Object.assign(new Error('Somente o responsável ou um administrador pode editar esta oportunidade.'), { status: 403 });
     if (String(lead.version) !== fields.version) throw Object.assign(new Error('A oportunidade foi atualizada. Confira os dados atuais antes de salvar.'), { status: 409 });
@@ -74,28 +84,28 @@ export function updateLead(id: number, fields: Fields, user: User) {
     if (proposal && !/^\d{1,9}(?:[,.]\d{1,2})?$/.test(proposal)) throw new InputError('Informe um valor em reais, como 1200,50.');
     const [whole, decimals = ''] = proposal.split(/[,.]/);
     const cents = proposal ? Number(whole) * 100 + Number(decimals.padEnd(2, '0')) : null;
-    let owner = lead.owner_id;
+    const previousOwner = lead.owner_id === null ? null : Number(lead.owner_id);
+    let owner = previousOwner;
     if (user.role === 'admin') {
       owner = fields.owner ? Number(fields.owner) : null;
-      if (owner !== null && (!Number.isSafeInteger(owner) || !db.prepare('SELECT 1 FROM users WHERE id=?').get(owner))) {
+      if (owner !== null && (!Number.isSafeInteger(owner) || !await tx.get('SELECT 1 FROM users WHERE id=? AND active', owner))) {
         throw new InputError('Selecione um responsável válido.');
       }
     } else if (owner === null) {
       owner = user.id;
     }
-    db.prepare('UPDATE opportunities SET stage=?, event_date=?, follow_up=?, lost_reason=?, proposal_cents=?, owner_id=?, version=version+1 WHERE id=?')
-      .run(stage, event_date || null, follow_up || null, stage === 'lost' ? lost_reason : null, cents, owner, id);
-    const insert = db.prepare('INSERT INTO history (opportunity_id,user_id,kind,detail,created_at) VALUES (?,?,?,?,?)');
-    const now = new Date().toISOString();
+    await tx.run('UPDATE opportunities SET stage=?, event_date=?, follow_up=?, lost_reason=?, proposal_cents=?, owner_id=?, version=version+1 WHERE id=?',
+      stage, event_date || null, follow_up || null, stage === 'lost' ? lost_reason : null, cents, owner, id);
+    const insert = (kind: string, detail: string) => tx.run('INSERT INTO history (opportunity_id,user_id,kind,detail) VALUES (?,?,?,?)', id, user.id, kind, detail);
     if (stage !== lead.stage) {
       const prior = stages[lead.stage as keyof typeof stages];
       const next = stages[stage as keyof typeof stages];
-      insert.run(id, user.id, 'stage:' + stage, prior + ' → ' + next + (stage === 'lost' ? ' · ' + lost_reason : ''), now);
+      await insert('stage:' + stage, prior + ' → ' + next + (stage === 'lost' ? ' · ' + lost_reason : ''));
     }
-    if (owner !== lead.owner_id) {
-      const person = owner === null ? null : db.prepare('SELECT name FROM users WHERE id=?').get(owner);
-      insert.run(id, user.id, 'owner', 'Responsável: ' + (person?.name || 'Sem responsável'), now);
+    if (owner !== previousOwner) {
+      const person = owner === null ? null : await tx.get('SELECT name FROM users WHERE id=?', owner);
+      await insert('owner', 'Responsável: ' + (person?.name || 'Sem responsável'));
     }
-    if (annotation) insert.run(id, user.id, 'note', annotation, now);
+    if (annotation) await insert('note', annotation);
   });
 }

@@ -2,11 +2,24 @@
   "name": "animakit",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18.0" },
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.ts",
-    "db:migrate": "node --env-file-if-exists=.env src/db.ts",
+    "build": "node scripts/build-vercel.mjs",
+    "db:migrate": "node --env-file-if-exists=.env src/migrate.ts",
     "user:create": "node --env-file-if-exists=.env src/users.ts",
     "test": "node --test tests/flow.test.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/qrcode": "^1.5.6",
+    "esbuild": "^0.28.2"
   }
 }

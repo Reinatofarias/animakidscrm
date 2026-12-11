@@ -4,7 +4,6 @@ const emblemSmall = '/media/mascote-carretinha-128.webp';
 export const config = {
   host: env.HOST || '127.0.0.1',
   port: Number(env.PORT || 3000),
-  database: env.DATABASE_PATH || 'data/animakit.sqlite',
   publicUrl: env.PUBLIC_URL ? new URL(env.PUBLIC_URL) : null
 };
 
