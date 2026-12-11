@@ -62,6 +62,7 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   const home = await text('/?utm_source=instagram&utm_campaign=ferias&origem=cartao');
   assert.match(home, /Anima Kids Festa/);
   assert.match(home, /name="viewport"/);
+  assert.match(home, /mascote-carretinha-640\.webp/);
   const cta = home.match(/href="(\/orcamento\?[^"]+)"/)[1].replaceAll('&amp;', '&');
   const capture = await text(cta);
   const fields = {
@@ -110,7 +111,7 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.doesNotMatch(board, /Ariquemes/);
   assert.match(await text('/crm?view=lista&q=999990123', admin), /Ariquemes/);
   const lead = await text(leadPath, admin);
-  for (const expected of ['Ana Teste', 'Porto Velho', '17/04/2027', 'Festa infantil', 'Festa no salão', '5569999990123', 'instagram', 'ferias', 'cartao']) {
+  for (const expected of ['Ana Teste', 'Porto Velho', '17/04/2027', 'Festa infantil', 'Festa no salão', '5569999990123', '(69) 99999-0123', 'Landing page (/)', 'instagram', 'ferias', 'cartao']) {
     assert.ok(lead.includes(expected), 'Campo ausente: ' + expected);
   }
   const attendantId = db.prepare("SELECT id FROM users WHERE role='attendant'").get().id;

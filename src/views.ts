@@ -16,6 +16,15 @@ const date = (value: unknown) => value ? String(value).slice(0, 10).split('-').r
 const timestamp = (value: unknown) => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date(String(value)));
 const money = (value: unknown) => value == null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value) / 100);
 const wa = (phone: unknown) => 'https://wa.me/' + h(phone);
+const phoneLabel = (value: unknown) => {
+  const national = String(value ?? '').replace(/^55/, '');
+  const match = national.match(/^(\d{2})(\d{4,5})(\d{4})$/);
+  return match ? `(${match[1]}) ${match[2]}-${match[3]}` : String(value ?? '');
+};
+const campaignLabels: Record<string, string> = {
+  utm_source: 'Fonte (utm_source)', utm_medium: 'Mídia (utm_medium)', utm_campaign: 'Campanha (utm_campaign)',
+  utm_term: 'Termo (utm_term)', utm_content: 'Conteúdo (utm_content)', utm_id: 'ID da campanha (utm_id)', origem: 'Origem informada no link'
+};
 export const alert = (message?: string) => message ? `<p class="alert" role="alert">${h(message)}</p>` : '';
 
 export function layout(title: string, body: string, user?: User, home = false, quoteLink = '/orcamento') {
@@ -90,7 +99,7 @@ type Lead = NonNullable<ReturnType<typeof getLead>>;
 const stageLabel = (value: unknown) => stages[value as keyof typeof stages];
 export function dashboard(user: User, params: URLSearchParams, rows: Lead[], totals: Record<string, number>, list: boolean) {
   const value = (key: string) => params.get(key) || '';
-  const table = `<div class="table-scroll"><table><thead><tr><th>Contato</th><th>Evento</th><th>Etapa</th><th>Responsável</th><th>Origem</th></tr></thead><tbody>${rows.map(row => `<tr><td><a href="/crm/oportunidades/${row.id}">${h(row.contact_name)}</a><small>+${h(row.phone)}</small></td><td>${h(row.city)}<small>${date(row.event_date)}</small></td><td>${stageLabel(row.stage)}</td><td>${h(row.owner || 'Sem responsável')}</td><td>${h(row.origin)}</td></tr>`).join('')}</tbody></table></div>`;
+  const table = `<div class="table-scroll"><table><thead><tr><th>Contato</th><th>Evento</th><th>Etapa</th><th>Responsável</th><th>Origem</th></tr></thead><tbody>${rows.map(row => `<tr><td><a href="/crm/oportunidades/${row.id}">${h(row.contact_name)}</a><small>${h(phoneLabel(row.phone))}</small></td><td>${h(row.city)}<small>${date(row.event_date)}</small></td><td>${stageLabel(row.stage)}</td><td>${h(row.owner || 'Sem responsável')}</td><td>${h(row.origin)}</td></tr>`).join('')}</tbody></table></div>`;
   const board = `<div class="board" tabindex="0" aria-label="Funil comercial com rolagem horizontal">${Object.entries(stages).map(([key, label]) => {
     const leads = rows.filter(row => row.stage === key);
     return `<section class="lane"><h2>${label} <span>${leads.length}</span></h2>${leads.length ? leads.map(row => `<a class="lead-card" href="/crm/oportunidades/${row.id}"><strong>${h(row.contact_name)}</strong><span>${h(row.city)} · ${date(row.event_date)}</span><small>${h(row.owner || 'Sem responsável')}</small></a>`).join('') : '<p class="muted">Sem oportunidades.</p>'}</section>`;
@@ -113,7 +122,7 @@ export function detail(user: User, row: Lead, values?: Fields, error?: string) {
   const form: Record<string, unknown> = values || {
     ...row, owner: row.owner_id, proposal: row.proposal_cents == null ? '' : (Number(row.proposal_cents) / 100).toFixed(2).replace('.', ',')
   };
-  const campaign = Object.entries(JSON.parse(String(row.campaign))).map(([key, value]) => `<dt>${h(key)}</dt><dd>${h(value)}</dd>`).join('');
+  const campaign = Object.entries(JSON.parse(String(row.campaign))).map(([key, value]) => `<dt>${h(campaignLabels[key] || key)}</dt><dd>${h(value)}</dd>`).join('');
   const history = db.prepare('SELECT h.*, u.name FROM history h LEFT JOIN users u ON u.id=h.user_id WHERE h.opportunity_id=? ORDER BY h.id DESC').all(row.id);
   const editor = `<form class="panel fields" method="post" action="/crm/oportunidades/${row.id}"><h2>Atendimento</h2>
   <input type="hidden" name="version" value="${h(form.version)}">
@@ -126,7 +135,7 @@ export function detail(user: User, row: Lead, values?: Fields, error?: string) {
   <label>Motivo da perda (etapa Perdido)<input name="lost_reason" maxlength="500" value="${h(form.lost_reason)}"></label>
   <label>Nova anotação<textarea name="annotation" maxlength="1500" rows="3">${h(form.annotation)}</textarea></label><button class="button">Salvar atendimento</button></form>`;
   return layout('Oportunidade', `<section class="wrap section crm-wrap"><a class="back" href="/crm">Voltar ao funil</a><h1>${h(row.contact_name)}</h1><p>${stageLabel(row.stage)} · ${h(row.city)}</p>${alert(error)}
-  <div class="detail-grid"><div class="stack"><section class="panel"><h2>Contato e evento</h2><dl><dt>WhatsApp</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">+${h(row.phone)} · Abrir conversa</a></dd><dt>Tipo</dt><dd>${h(row.event_type)}</dd><dt>Data</dt><dd>${date(row.event_date)}</dd><dt>Responsável</dt><dd>${h(row.owner || 'Sem responsável')}</dd><dt>Proposta</dt><dd>${money(row.proposal_cents)}</dd><dt>Próximo retorno</dt><dd>${row.follow_up ? date(row.follow_up) : '—'}</dd>${row.lost_reason ? `<dt>Motivo da perda</dt><dd>${h(row.lost_reason)}</dd>` : ''}<dt>Observações do pedido</dt><dd class="preserve">${h(row.notes || '—')}</dd><dt>Página de origem</dt><dd>${h(row.origin)}</dd>${campaign}</dl></section>
+  <div class="detail-grid"><div class="stack"><section class="panel"><h2>Contato e evento</h2><dl><dt>WhatsApp</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">${h(phoneLabel(row.phone))} · Abrir conversa</a></dd><dt>Tipo</dt><dd>${h(row.event_type)}</dd><dt>Data</dt><dd>${date(row.event_date)}</dd><dt>Responsável</dt><dd>${h(row.owner || 'Sem responsável')}</dd><dt>Proposta</dt><dd>${money(row.proposal_cents)}</dd><dt>Próximo retorno</dt><dd>${row.follow_up ? date(row.follow_up) : '—'}</dd>${row.lost_reason ? `<dt>Motivo da perda</dt><dd>${h(row.lost_reason)}</dd>` : ''}<dt>Observações do pedido</dt><dd class="preserve">${h(row.notes || '—')}</dd><dt>Página de origem</dt><dd>${row.origin === '/' ? 'Landing page (/)' : 'Link direto do orçamento (/orcamento)'}</dd>${campaign}</dl></section>
   <section class="panel"><h2>Histórico</h2><ol class="history">${history.map(item => `<li><small>${timestamp(item.created_at)} · ${h(item.name || 'Formulário público')}</small><p class="preserve">${h(item.detail)}</p></li>`).join('')}</ol></section></div>
   ${canEdit(user, row) ? editor : '<p class="panel">O responsável e os administradores podem editar esta oportunidade.</p>'}</div></section>`, user);
 }
