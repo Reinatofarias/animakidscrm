@@ -11,7 +11,9 @@ O app roda como uma função Node.js na Vercel e grava no Postgres do Supabase.
    - `DATABASE_URL`: no Supabase, Connect > Transaction pooler, porta 6543, com a senha do banco.
    - `PUBLIC_URL`: endereço público com HTTPS, por exemplo `https://animakidscrm.vercel.app`, ou o domínio próprio.
    - `SETUP_TOKEN`: código longo e aleatório para o primeiro acesso.
-3. **Deploy**: o `vercel.json` roda `scripts/build-vercel.mjs`, que publica `public/` na CDN e empacota `src/app.ts` em uma função.
+   - `VAPID_PUBLIC_KEY` e `VAPID_PRIVATE_KEY` (opcional): chaves dos avisos no celular (Web Push). Gere com `node -e "import('web-push').then(w => console.log(w.generateVAPIDKeys()))"`. Sem elas, a tela Celular e avisos só mostra a instalação.
+   - `RESEND_API_KEY` (opcional): chave do [Resend](https://resend.com) para e-mails de lead novo e de "esqueci minha senha". Com ela, use também `MAIL_FROM` (remetente de um domínio verificado no Resend) e, se quiser, `NOTIFY_EMAIL` (e-mails separados por vírgula; sem ele, avisa os administradores).
+3. **Deploy**: o `vercel.json` roda `scripts/build-vercel.mjs`, que publica `public/` na CDN e empacota `src/app.ts` em uma função. Ele cria também a função privada `lembretes` e o agendamento `lembretes-agenda` (Vercel Schedules), que todo dia às 8h de Brasília envia os avisos dos eventos de hoje, amanhã e daqui a 7 dias.
 4. **Primeiro acesso**: abra `/crm/configurar`, informe o `SETUP_TOKEN` e crie o administrador. A tela deixa de existir depois da primeira conta. Os demais acessos são criados no CRM, em **Equipe**.
 5. **Proteção da Vercel**: a landing e as páginas de captura precisam ficar públicas. Em Settings > Deployment Protection, deixe a proteção só nas prévias ou use um domínio próprio.
 

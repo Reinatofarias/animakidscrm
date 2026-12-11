@@ -137,9 +137,41 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.equal((await post(leadPath, { ...confirmation, event_date: '', availability: '1' }, attendant)).status, 422);
   assert.equal((await post(leadPath, { ...confirmation, availability: '1', owner: '1' }, attendant)).status, 303);
   assert.equal(Number((await one('SELECT owner_id FROM opportunities WHERE id=1')).owner_id), attendantId);
-  const schedule = await text('/crm/agenda', admin);
+  const schedule = await text('/crm/agenda?ver=lista', admin);
   assert.match(schedule, /17\/04\/2027/);
   assert.match(schedule, /Ana Teste/);
+  const month = await text('/crm/agenda?mes=2027-04', admin);
+  assert.match(month, /Abril de 2027/);
+  assert.match(month, /cal-event is-confirmed[^>]*>\s*<strong>Ana Teste/);
+
+  // Agenda: novo evento direto na agenda, com aviso de data ocupada
+  assert.match(await text('/crm/agenda/novo?data=2027-04-17', attendant), /value="2027-04-17"/);
+  const event = { name: 'Carla Agenda', phone: '(69) 98888-7777', event_date: '2027-04-17', type: 'Evento escolar', city: 'Ji-Paraná', status: 'confirmed', proposal: '900', back: '/crm/agenda' };
+  const clash = await post('/crm/agenda/novo', event, attendant);
+  assert.equal(clash.status, 422);
+  assert.match(await clash.text(), /Já existe evento confirmado em 17\/04\/2027: Ana Teste/);
+  assert.equal((await post('/crm/agenda/novo', { ...event, phone: '123', clash_ok: '1' }, attendant)).status, 422);
+  const saved = await post('/crm/agenda/novo', { ...event, clash_ok: '1' }, attendant);
+  assert.equal(saved.status, 303);
+  assert.equal(saved.headers.get('location'), '/crm/agenda?mes=2027-04&criado=1');
+  const carla = await one("SELECT * FROM opportunities WHERE contact_name='Carla Agenda'");
+  assert.equal(carla.stage, 'confirmed');
+  assert.equal(Number(carla.owner_id), attendantId);
+  assert.equal(Number(carla.proposal_cents), 90000);
+  const reserved = await post('/crm/agenda/novo', { ...event, name: 'Davi Reserva', phone: '69 97777-6666', event_date: '2027-04-20', status: 'proposal' }, admin);
+  assert.equal(reserved.status, 303);
+  const april = await text('/crm/agenda?mes=2027-04&criado=1', admin);
+  assert.match(april, /Evento salvo na agenda/);
+  assert.match(april, /cal-event is-pending[^>]*>\s*<strong>Davi Reserva/);
+  assert.match(april, /2 confirmados/);
+
+  // Celular e avisos
+  const phone = await text('/crm/celular', attendant);
+  assert.match(phone, /Instalar no celular/);
+  assert.match(phone, /Adicionar à Tela de Início/);
+  assert.match(phone, /Instalar app/);
+  assert.equal((await post('/crm/celular/avisos', { endpoint: 'https://push.example/1', p256dh: 'x', auth: 'y' }, attendant)).status, 422);
+  assert.equal((await request('/sw.js')).status, 200);
   const otherPath = '/crm/oportunidades/' + (await one("SELECT id FROM opportunities WHERE city='Ariquemes'")).id;
   const other = await text(otherPath, admin);
   const lost = { ...hidden(other), owner: '1', stage: 'lost', lost_reason: 'Cliente mudou a data.' };
@@ -211,6 +243,32 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.equal((await post('/crm/paginas/' + pageId, pause, admin)).status, 303);
   assert.equal((await request('/cartao')).status, 404);
   assert.equal((await request('/nao-existe')).status, 404);
+
+  // Recursos: privacidade, WhatsApp pelo CRM, relatórios, planilha, funil arrastável, PDFs, conta
+  assert.match(await text('/privacidade'), /Política de privacidade/i);
+  const whatsPage = await text('/whatsapp');
+  const whats = await post('/whatsapp', { ...hidden(whatsPage), name: 'Eva Whats', phone: '69 96666-5555', notes: 'Quero saber preços' });
+  assert.ok([200, 303].includes(whats.status));
+  if (whats.status === 303) assert.match(whats.headers.get('location'), /^https:\/\/wa\.me\/\d+\?text=/);
+  assert.equal((await one("SELECT stage FROM opportunities WHERE contact_name='Eva Whats'")).stage, 'new');
+  assert.match(await text('/crm/relatorios?inicio=2020-01-01', admin), /Relatórios|Relatório/);
+  assert.equal((await request('/crm/exportar.csv', { headers: { Cookie: attendant } })).status, 403);
+  const csv = await request('/crm/exportar.csv', { headers: { Cookie: admin } });
+  assert.match(csv.headers.get('content-type'), /text\/csv/);
+  assert.match(await csv.text(), /Eva Whats/);
+  const eva = await one("SELECT id, version FROM opportunities WHERE contact_name='Eva Whats'");
+  const move = (stage, version) => post(`/crm/oportunidades/${eva.id}/mover`, { stage, version: String(version) }, admin);
+  assert.deepEqual(await (await move('service', eva.version)).json(), { ok: true });
+  assert.equal((await move('proposal', eva.version)).status, 409);
+  assert.match((await (await move('confirmed', eva.version + 1)).json()).redirect, /etapa=confirmed/);
+  for (const file of ['proposta', 'termo-imagem']) {
+    const pdf = await request(`/crm/oportunidades/${eva.id}/${file}.pdf`, { headers: { Cookie: admin } });
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 4).toString(), '%PDF');
+  }
+  assert.equal((await post('/crm/conta', { current: 'errada', password: 'outra-senha-segura', confirm: 'outra-senha-segura' }, attendant)).status, 422);
+  assert.equal((await request('/crm/esqueci')).status, 200);
 
   // Equipe e primeiro acesso
   assert.equal((await request('/crm/configurar')).status, 404);

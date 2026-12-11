@@ -1,0 +1,136 @@
+// Arrastar cards entre colunas do funil (computador). Sem este script, a etapa muda pela ficha.
+(() => {
+  const board = document.querySelector('.board');
+  if (!board || !('draggable' in document.createElement('a'))) return;
+  const status = document.querySelector('.drag-status');
+  let dragged = null;
+  board.addEventListener('dragstart', event => {
+    const card = event.target.closest('.lead-card');
+    if (!card) return;
+    dragged = card;
+    card.classList.add('dragging');
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', card.dataset.id);
+  });
+  board.addEventListener('dragend', () => {
+    dragged?.classList.remove('dragging');
+    board.querySelectorAll('.drop').forEach(lane => lane.classList.remove('drop'));
+  });
+  board.addEventListener('dragover', event => {
+    const lane = event.target.closest('.lane');
+    if (!lane || !dragged) return;
+    event.preventDefault();
+    board.querySelectorAll('.drop').forEach(item => item !== lane && item.classList.remove('drop'));
+    lane.classList.add('drop');
+  });
+  board.addEventListener('drop', async event => {
+    const lane = event.target.closest('.lane');
+    if (!lane || !dragged) return;
+    event.preventDefault();
+    const card = dragged;
+    if (card.closest('.lane') === lane) return;
+    lane.appendChild(card);
+    if (status) status.textContent = 'Salvando…';
+    const body = new URLSearchParams({ stage: lane.dataset.stage, version: card.dataset.version });
+    try {
+      const response = await fetch(`/crm/oportunidades/${card.dataset.id}/mover`, { method: 'POST', body, credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      const result = await response.json();
+      if (result.redirect) return void (location.href = result.redirect);
+      if (!response.ok) throw new Error(result.error || 'Não foi possível mover.');
+      location.reload();
+    } catch (error) {
+      if (status) status.textContent = error.message + ' Recarregando…';
+      setTimeout(() => location.reload(), 1500);
+    }
+  });
+})();
+
+// Registra o service worker (necessário para os avisos no celular).
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+
+// Botão "Instalar o aplicativo" (Android e computador com Chrome/Edge).
+(() => {
+  const button = document.getElementById('instalar');
+  const done = document.querySelector('.install-done');
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (standalone && done) done.hidden = false;
+  if (!button) return;
+  let promptEvent = null;
+  addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    promptEvent = event;
+    button.hidden = false;
+  });
+  button.addEventListener('click', async () => {
+    if (!promptEvent) return;
+    promptEvent.prompt();
+    await promptEvent.userChoice.catch(() => null);
+    promptEvent = null;
+    button.hidden = true;
+  });
+  addEventListener('appinstalled', () => {
+    button.hidden = true;
+    if (done) done.hidden = false;
+  });
+})();
+
+// Ligar e desligar os avisos neste aparelho.
+(() => {
+  const card = document.querySelector('.push-card');
+  const on = document.getElementById('avisos');
+  const off = document.getElementById('avisos-off');
+  const status = card?.querySelector('.push-status');
+  const key = card?.dataset.key;
+  if (!card || !on || !key) return;
+  const say = text => { if (status) status.textContent = text; };
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    say(/iphone|ipad/i.test(navigator.userAgent)
+      ? 'No iPhone, instale o CRM na Tela de Início (passo a passo ao lado) e ligue os avisos pelo ícone instalado.'
+      : 'Este navegador não recebe avisos. No Android, use o Chrome.');
+    return;
+  }
+  const toBytes = base64 => {
+    const text = atob((base64 + '='.repeat((4 - base64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(text, char => char.charCodeAt(0));
+  };
+  const send = (path, values) => fetch(path, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(values)
+  });
+  const refresh = async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const current = await registration.pushManager.getSubscription();
+    on.hidden = Boolean(current);
+    if (off) off.hidden = !current;
+    if (current) say('Avisos ligados neste aparelho.');
+    else if (Notification.permission === 'denied') say('Os avisos foram bloqueados neste aparelho. Libere em Configurações › Apps › Notificações e recarregue a página.');
+    return current;
+  };
+  on.addEventListener('click', async () => {
+    on.disabled = true;
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('Permissão negada. Toque em Permitir quando o celular perguntar.');
+      const registration = await navigator.serviceWorker.ready;
+      const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(key) });
+      const data = subscription.toJSON();
+      const response = await send('/crm/celular/avisos', { endpoint: data.endpoint, p256dh: data.keys.p256dh, auth: data.keys.auth });
+      if (!response.ok) throw new Error('Não foi possível salvar este aparelho.');
+      location.href = '/crm/celular?ligado=1';
+    } catch (error) {
+      say(error.message);
+      on.disabled = false;
+    }
+  });
+  off?.addEventListener('click', async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const current = await registration.pushManager.getSubscription();
+    if (current) {
+      await send('/crm/celular/avisos', { endpoint: current.endpoint, remove: '1' }).catch(() => null);
+      await current.unsubscribe();
+    }
+    location.href = '/crm/celular';
+  });
+  refresh().catch(() => {});
+})();

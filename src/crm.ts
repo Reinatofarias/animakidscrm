@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { db, transaction } from './db.ts';
 import type { Db, Row } from './db.ts';
 import type { User } from './auth.ts';
@@ -47,15 +48,19 @@ export async function capture(fields: Fields, form: CaptureForm) {
   const origin = fields.origin === '/' ? '/' : pagePath(form.slug);
   const link = fields.l ? await linkByCode(fields.l) : undefined;
   const campaign = JSON.stringify(Object.fromEntries(attributionKeys.filter(key => key !== 'l' && fields[key]).map(key => [key, fields[key].slice(0, 250)])));
-  await transaction(async tx => {
+  const consent = fields.image_consent === '1';
+  return await transaction(async tx => {
     // A mesma tentativa de envio (request_id) nunca cria duas oportunidades, mesmo com cliques simultâneos.
-    if (await tx.get('SELECT 1 FROM opportunities WHERE request_id=?', request_id.toLowerCase())) return;
+    if (await tx.get('SELECT 1 FROM opportunities WHERE request_id=?', request_id.toLowerCase())) return null;
     const contact = (await tx.get('INSERT INTO contacts (name,phone) VALUES (?,?) ON CONFLICT (phone) DO UPDATE SET name=excluded.name RETURNING id', name, normalized))!;
-    const created = await tx.get(`INSERT INTO opportunities (request_id,contact_id,contact_name,city,event_date,event_type,notes,origin,campaign,form_id,answers,link_id)
-      VALUES (?,?,?,?,?,?,?,?,?::jsonb,?,?::jsonb,?) ON CONFLICT (request_id) DO NOTHING RETURNING id`,
+    const created = await tx.get(`INSERT INTO opportunities (request_id,contact_id,contact_name,city,event_date,event_type,notes,origin,campaign,form_id,answers,link_id,image_consent,image_consent_at)
+      VALUES (?,?,?,?,?,?,?,?,?::jsonb,?,?::jsonb,?,?,${consent ? 'now()' : 'NULL'}) ON CONFLICT (request_id) DO NOTHING RETURNING id`,
       request_id.toLowerCase(), contact.id, name, config.city.enabled ? city : '', config.date.enabled && !undecided && date ? date : null,
-      config.type.enabled ? type : '', config.notes.enabled ? notes : '', origin, campaign, form.id, JSON.stringify(answers), link?.id ?? null);
-    if (created) await tx.run('INSERT INTO history (opportunity_id,kind,detail) VALUES (?,?,?)', created.id, 'stage:new', stages.new + ' · ' + form.name);
+      config.type.enabled ? type : '', config.notes.enabled ? notes : '', origin, campaign, form.id, JSON.stringify(answers), link?.id ?? null, consent);
+    if (!created) return null;
+    await tx.run('INSERT INTO history (opportunity_id,kind,detail) VALUES (?,?,?)', created.id, 'stage:new', stages.new + ' · ' + form.name);
+    if (consent) await tx.run('INSERT INTO history (opportunity_id,kind,detail) VALUES (?,?,?)', created.id, 'consent', 'Autorizou o uso de imagem no formulário');
+    return { id: Number(created.id), name, phone: normalized, city, date: undecided ? '' : date, type, form: form.name, link: link?.name || '', source: fields.utm_source || '' };
   });
 }
 
@@ -72,7 +77,9 @@ export async function updateLead(id: number, fields: Fields, user: User) {
     if (!lead) throw Object.assign(new Error('Oportunidade não encontrada.'), { status: 404 });
     if (!canEdit(user, lead)) throw Object.assign(new Error('Somente o responsável ou um administrador pode editar esta oportunidade.'), { status: 403 });
     if (String(lead.version) !== fields.version) throw Object.assign(new Error('A oportunidade foi atualizada. Confira os dados atuais antes de salvar.'), { status: 409 });
-    const { stage, event_date, follow_up, lost_reason, annotation = '', proposal = '' } = fields;
+    const { stage, event_date, follow_up, lost_reason, annotation = '', proposal = '', proposal_notes = '' } = fields;
+    if (proposal_notes.length > 2000) throw new InputError('Use até 2.000 caracteres nos itens da proposta.');
+    const consent = fields.image_consent === '1';
     if (!Object.hasOwn(stages, stage)) throw new InputError('Selecione uma etapa válida.');
     if (event_date && !validDate(event_date) || follow_up && !validDate(follow_up)) throw new InputError('Informe datas válidas.');
     const needsAvailabilityCheck = lead.stage !== 'confirmed' || lead.event_date !== event_date;
@@ -94,8 +101,9 @@ export async function updateLead(id: number, fields: Fields, user: User) {
     } else if (owner === null) {
       owner = user.id;
     }
-    await tx.run('UPDATE opportunities SET stage=?, event_date=?, follow_up=?, lost_reason=?, proposal_cents=?, owner_id=?, version=version+1 WHERE id=?',
-      stage, event_date || null, follow_up || null, stage === 'lost' ? lost_reason : null, cents, owner, id);
+    await tx.run(`UPDATE opportunities SET stage=?, event_date=?, follow_up=?, lost_reason=?, proposal_cents=?, owner_id=?, proposal_notes=?, image_consent=?,
+      image_consent_at=CASE WHEN ? THEN coalesce(image_consent_at, now()) ELSE NULL END, version=version+1 WHERE id=?`,
+      stage, event_date || null, follow_up || null, stage === 'lost' ? lost_reason : null, cents, owner, proposal_notes.trim() || null, consent, consent, id);
     const insert = (kind: string, detail: string) => tx.run('INSERT INTO history (opportunity_id,user_id,kind,detail) VALUES (?,?,?,?)', id, user.id, kind, detail);
     if (stage !== lead.stage) {
       const prior = stages[lead.stage as keyof typeof stages];
@@ -106,6 +114,68 @@ export async function updateLead(id: number, fields: Fields, user: User) {
       const person = owner === null ? null : await tx.get('SELECT name FROM users WHERE id=?', owner);
       await insert('owner', 'Responsável: ' + (person?.name || 'Sem responsável'));
     }
+    if (consent !== Boolean(lead.image_consent)) await insert('consent', consent ? 'Autorização de uso de imagem registrada' : 'Autorização de uso de imagem revogada');
     if (annotation) await insert('note', annotation);
+  });
+}
+
+/** Muda só a etapa (arrastar no funil). Confirmado e Perdido pedem dados, então vão para a ficha. */
+export async function moveLead(id: number, stage: string, version: string, user: User) {
+  return transaction(async tx => {
+    const lead = await getLead(id, tx, true);
+    if (!lead) throw Object.assign(new Error('Oportunidade não encontrada.'), { status: 404 });
+    if (!canEdit(user, lead)) throw Object.assign(new Error('Somente o responsável ou um administrador pode mover esta oportunidade.'), { status: 403 });
+    if (!Object.hasOwn(stages, stage)) throw new InputError('Etapa inválida.');
+    if (String(lead.version) !== version) throw Object.assign(new Error('A oportunidade foi atualizada. Recarregue a página.'), { status: 409 });
+    if (stage === lead.stage) return 'ok';
+    if (stage === 'confirmed' || stage === 'lost') return 'details';
+    const owner = lead.owner_id === null && user.role !== 'admin' ? user.id : lead.owner_id;
+    await tx.run('UPDATE opportunities SET stage=?, owner_id=?, version=version+1 WHERE id=?', stage, owner, id);
+    await tx.run('INSERT INTO history (opportunity_id,user_id,kind,detail) VALUES (?,?,?,?)', id, user.id, 'stage:' + stage,
+      stages[lead.stage as keyof typeof stages] + ' → ' + stages[stage as keyof typeof stages]);
+    return 'ok';
+  });
+}
+
+export const eventTypes = ['Aniversário infantil', 'Evento escolar', 'Evento de empresa', 'Outro'];
+
+/** Eventos confirmados (e os ainda em negociação) na mesma data, para avisar choque na agenda. */
+export const sameDay = (date: string, except = 0) =>
+  db.all("SELECT id, contact_name, stage FROM opportunities WHERE event_date = ? AND stage NOT IN ('lost') AND id <> ? ORDER BY stage = 'confirmed' DESC, id", date, except);
+
+/**
+ * Cadastro direto pela Agenda: cria o contato e a oportunidade já com data.
+ * "Confirmado" entra na agenda; "Reservado" fica em Proposta, aparecendo como a confirmar.
+ */
+export async function createEvent(fields: Fields, user: User) {
+  const { name = '', phone = '', city = '', event_date = '', type = '', notes = '', status = 'confirmed', proposal = '' } = fields;
+  const normalized = phoneNumber(phone);
+  if (name.length < 2 || name.length > 120) throw new FormError('Informe o nome do cliente, com 2 a 120 caracteres.', 'name');
+  if (!normalized) throw new FormError('Informe um WhatsApp válido com DDD. Exemplo: (69) 99999-0000.', 'phone');
+  if (!validDate(event_date)) throw new FormError('Informe a data do evento.', 'event_date');
+  if (type && !eventTypes.includes(type)) throw new FormError('Selecione o tipo de evento.', 'type');
+  if (city.length > 100) throw new FormError('Use até 100 caracteres na cidade.', 'city');
+  if (notes.length > 1500) throw new FormError('Use até 1.500 caracteres nas observações.', 'notes');
+  if (!['confirmed', 'proposal'].includes(status)) throw new FormError('Escolha se o evento está confirmado ou reservado.', 'status');
+  if (proposal && !/^\d{1,9}(?:[,.]\d{1,2})?$/.test(proposal)) throw new FormError('Informe um valor em reais, como 1200,50.', 'proposal');
+  const [whole, decimals = ''] = proposal.split(/[,.]/);
+  const cents = proposal ? Number(whole) * 100 + Number(decimals.padEnd(2, '0')) : null;
+  let owner = user.id;
+  if (user.role === 'admin' && fields.owner !== undefined) {
+    owner = Number(fields.owner);
+    if (!Number.isSafeInteger(owner) || !await db.get('SELECT 1 FROM users WHERE id=? AND active', owner)) throw new FormError('Selecione um responsável válido.', 'owner');
+  }
+  const clash = (await sameDay(event_date)).filter(row => row.stage === 'confirmed');
+  if (clash.length && fields.clash_ok !== '1') {
+    throw new FormError(`Já existe evento confirmado em ${event_date.split('-').reverse().join('/')}: ${clash.map(row => row.contact_name).join(', ')}. Se dá para atender os dois, marque “Agendar mesmo assim”.`, 'clash_ok');
+  }
+  return await transaction(async tx => {
+    const contact = (await tx.get('INSERT INTO contacts (name,phone) VALUES (?,?) ON CONFLICT (phone) DO UPDATE SET name=excluded.name RETURNING id', name, normalized))!;
+    const created = (await tx.get(`INSERT INTO opportunities (request_id,contact_id,contact_name,city,event_date,event_type,notes,origin,campaign,stage,owner_id,proposal_cents)
+      VALUES (?,?,?,?,?,?,?,?,?::jsonb,?,?,?) RETURNING id`, randomUUID(), contact.id, name, city.trim(), event_date, type, notes.trim(), '/crm/agenda',
+      JSON.stringify({ utm_source: 'cadastro no crm' }), status, owner, cents))!;
+    await tx.run('INSERT INTO history (opportunity_id,user_id,kind,detail) VALUES (?,?,?,?)', created.id, user.id, 'stage:' + status,
+      (status === 'confirmed' ? stages.confirmed : stages.proposal) + ' · cadastrado na agenda');
+    return Number(created.id);
   });
 }

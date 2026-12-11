@@ -1,14 +1,18 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import QRCode from 'qrcode';
-import { config } from './config.ts';
+import { brand, config } from './config.ts';
 import { db, fold } from './db.ts';
-import { allowLogin, authenticate, clearLogin, currentUser, endSession, hashPassword, newSession, validAccount } from './auth.ts';
+import { allowLogin, authenticate, checkPassword, clearLogin, createReset, currentUser, endSession, hashPassword, newSession, resetUser, setPassword, validAccount, validPassword } from './auth.ts';
 import type { User } from './auth.ts';
-import { capture, getLead, selectLead, updateLead, validDate } from './crm.ts';
+import { capture, createEvent, getLead, moveLead, selectLead, stages, updateLead, validDate } from './crm.ts';
 import type { Fields } from './crm.ts';
-import { agenda, alert, dashboard, detail, landing, layout, linkEditor, linksPage, login, pageEditor, pages, quote, quoteStart, setup, team, thanks, unavailable } from './views.ts';
-import { defaultSlug, formFromFields, getForm, getFormBySlug, listForms, saveForm } from './forms.ts';
+import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
+import { account, agenda, alert, dashboard, detail, eventForm, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
+import { getSettings, saveSettings } from './settings.ts';
+import { mailEnabled, sendMail } from './mail.ts';
+import { imageTermPdf, proposalPdf } from './pdf.ts';
+import { defaultSlug, FormError, formFromFields, getForm, getFormBySlug, listForms, saveForm } from './forms.ts';
 import { destination, getLink, linkByCode, linkBySlug, linkFromFields, linkPath, saveLink } from './links.ts';
 
 type Issue = Error & { status?: number; field?: string };
@@ -49,11 +53,11 @@ function originOf(req: IncomingMessage) {
 const clientIp = (req: IncomingMessage) =>
   String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'desconhecido';
 
-const mime = { webmanifest: 'application/manifest+json', woff2: 'font/woff2', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+const mime = { js: 'text/javascript; charset=utf-8', webmanifest: 'application/manifest+json', woff2: 'font/woff2', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
 
 const today = "(now() AT TIME ZONE 'America/Sao_Paulo')::date";
 
-async function getDashboard(params: URLSearchParams) {
+async function getDashboard(params: URLSearchParams, limit = 500) {
   const conditions: string[] = [];
   const bindings: unknown[] = [];
   const dateConditions: string[] = [];
@@ -99,7 +103,7 @@ async function getDashboard(params: URLSearchParams) {
   const where = conditions.length ? ' WHERE ' + conditions.join(' AND ') : '';
   const dates = dateConditions.length ? ' AND ' + dateConditions.join(' AND ') : '';
   const [rows, metrics, focus] = await Promise.all([
-    db.all(selectLead + where + ' ORDER BY o.created_at DESC, o.id DESC LIMIT 500', ...bindings, ...dateBindings),
+    db.all(selectLead + where + ' ORDER BY o.created_at DESC, o.id DESC LIMIT ' + limit, ...bindings, ...dateBindings),
     db.all("SELECT substr(kind,7) AS stage, count(DISTINCT opportunity_id) AS total FROM history WHERE kind IN ('stage:new','stage:proposal','stage:confirmed')" + dates + ' GROUP BY kind', ...dateBindings),
     db.get(`SELECT count(*) FILTER (WHERE follow_up = ${today}) AS today, count(*) FILTER (WHERE follow_up < ${today}) AS late,
       count(*) FILTER (WHERE owner_id IS NULL) AS unassigned FROM opportunities WHERE stage NOT IN ('confirmed','lost')`)
@@ -107,6 +111,69 @@ async function getDashboard(params: URLSearchParams) {
   const totals = Object.fromEntries(metrics.map(item => [String(item.stage), Number(item.total)]));
   for (const key of ['today', 'late', 'unassigned']) totals[key] = Number(focus?.[key] ?? 0);
   return { rows, totals };
+}
+
+/** Avisa por e-mail quando entra um lead novo (NOTIFY_EMAIL ou e-mail dos administradores). */
+async function notifyLead(lead: NonNullable<Awaited<ReturnType<typeof capture>>>, origin: string) {
+  await sendPush({ title: `Novo lead: ${lead.name}`, body: [lead.type, lead.city, lead.date && lead.date.split('-').reverse().join('/'), lead.form].filter(Boolean).join(' · '), url: `/crm/oportunidades/${lead.id}`, tag: 'lead-' + lead.id })
+    .catch(error => console.error('Aviso de lead não enviado:', error.message));
+  if (!mailEnabled()) return;
+  const configured = (process.env.NOTIFY_EMAIL || '').split(',').map(item => item.trim()).filter(Boolean);
+  const to = configured.length ? configured : (await db.all("SELECT email FROM users WHERE active AND role='admin'")).map(row => String(row.email));
+  const phone = lead.phone.replace(/^55(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3');
+  const lines = [`Nome: ${lead.name}`, `WhatsApp: ${phone}`, lead.city && `Cidade: ${lead.city}`, lead.date && `Data: ${lead.date.split('-').reverse().join('/')}`,
+    lead.type && `Tipo: ${lead.type}`, `Página: ${lead.form}`, lead.link && `Link: ${lead.link}`, lead.source && `Canal: ${lead.source}`].filter(Boolean);
+  await sendMail(to, `Novo lead: ${lead.name}`, `Chegou um novo pedido pelo site.\n\n${lines.join('\n')}\n\nAbrir no CRM: ${(config.publicUrl?.origin || origin)}/crm/oportunidades/${lead.id}`);
+}
+
+const csvCell = (value: unknown) => {
+  const text = value == null ? '' : String(value);
+  const safe = /^[=+\-@\t\r]/.test(text) ? "'" + text : text;
+  return /[;"\n\r]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
+};
+/** Planilha no formato do Excel em português: separador ponto e vírgula e BOM UTF-8. */
+function toCsv(rows: Record<string, unknown>[]) {
+  const brDate = (value: unknown) => value ? String(value).slice(0, 10).split('-').reverse().join('/') : '';
+  const header = ['ID', 'Nome', 'WhatsApp', 'Cidade', 'Data do evento', 'Tipo', 'Etapa', 'Responsável', 'Valor da proposta', 'Próximo retorno', 'Página', 'Link', 'Canal (utm_source)', 'Campanha', 'Autorizou imagem', 'Entrada', 'Observações'];
+  const lines = rows.map(row => {
+    const campaign = (typeof row.campaign === 'string' ? JSON.parse(row.campaign) : row.campaign || {}) as Record<string, string>;
+    return [row.id, row.contact_name, row.phone, row.city, brDate(row.event_date), row.event_type, stages[row.stage as keyof typeof stages], row.owner || '',
+      row.proposal_cents == null ? '' : (Number(row.proposal_cents) / 100).toFixed(2).replace('.', ','), brDate(row.follow_up), row.form_name, row.link_name,
+      campaign.utm_source, campaign.utm_campaign, row.image_consent ? 'Sim' : 'Não',
+      new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date(String(row.created_at))), row.notes].map(csvCell).join(';');
+  });
+  return '\uFEFF' + [header.join(';'), ...lines].join('\r\n');
+}
+
+async function getReport(params: URLSearchParams) {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  const defaultFrom = new Date(Date.now() - 89 * 86_400_000).toISOString().slice(0, 10);
+  const from = validDate(params.get('from') || '') ? params.get('from')! : defaultFrom;
+  const to = validDate(params.get('to') || '') ? params.get('to')! : today;
+  const local = "(o.created_at AT TIME ZONE 'America/Sao_Paulo')::date";
+  const period = `${local} BETWEEN ?::date AND ?::date`;
+  const source = "coalesce(nullif(o.campaign->>'utm_source',''), CASE WHEN o.origin='/' THEN 'site' WHEN f.slug='whatsapp' THEN 'whatsapp do site' ELSE 'direto' END)";
+  const [summary, closed, sources, forms, reasons, months, stageRows] = await Promise.all([
+    db.get(`SELECT count(*) AS leads, count(*) FILTER (WHERE stage='lost') AS lost FROM opportunities o WHERE ${period}`, from, to),
+    db.get(`SELECT count(DISTINCT o.id) AS confirmed, coalesce(sum(o.proposal_cents),0) AS revenue FROM opportunities o WHERE o.stage='confirmed' AND o.id IN
+      (SELECT opportunity_id FROM history WHERE kind='stage:confirmed' AND (created_at AT TIME ZONE 'America/Sao_Paulo')::date BETWEEN ?::date AND ?::date)`, from, to),
+    db.all(`SELECT ${source} AS source, count(*) AS leads, count(*) FILTER (WHERE o.stage='confirmed') AS confirmed FROM opportunities o LEFT JOIN forms f ON f.id=o.form_id WHERE ${period} GROUP BY 1 ORDER BY 2 DESC LIMIT 12`, from, to),
+    db.all(`SELECT f.name, count(*) AS leads, count(*) FILTER (WHERE o.stage='confirmed') AS confirmed, coalesce(sum(o.proposal_cents) FILTER (WHERE o.stage='confirmed'),0) AS revenue
+      FROM opportunities o LEFT JOIN forms f ON f.id=o.form_id WHERE ${period} GROUP BY f.name ORDER BY 2 DESC`, from, to),
+    db.all(`SELECT lost_reason AS reason, count(*) AS total FROM opportunities o WHERE stage='lost' AND ${period} GROUP BY 1 ORDER BY 2 DESC LIMIT 10`, from, to),
+    db.all(`SELECT to_char(m, 'MM/YYYY') AS label, (SELECT count(*) FROM opportunities o WHERE date_trunc('month', o.created_at AT TIME ZONE 'America/Sao_Paulo') = m) AS leads,
+      (SELECT count(*) FROM opportunities o WHERE o.stage='confirmed' AND date_trunc('month', o.created_at AT TIME ZONE 'America/Sao_Paulo') = m) AS confirmed
+      FROM generate_series(date_trunc('month', (now() AT TIME ZONE 'America/Sao_Paulo')) - interval '5 months', date_trunc('month', (now() AT TIME ZONE 'America/Sao_Paulo')), interval '1 month') AS m ORDER BY m`),
+    db.all(`SELECT stage, count(*) AS total, coalesce(sum(proposal_cents),0) AS value FROM opportunities GROUP BY stage`)
+  ]);
+  const leads = Number(summary?.leads ?? 0);
+  const confirmedInPeriod = Number((await db.get(`SELECT count(*) AS total FROM opportunities o WHERE o.stage='confirmed' AND ${period}`, from, to))?.total ?? 0);
+  const order = Object.keys(stages);
+  return {
+    from, to, leads, lost: Number(summary?.lost ?? 0), confirmed: Number(closed?.confirmed ?? 0), revenue: Number(closed?.revenue ?? 0),
+    conversion: leads ? confirmedInPeriod / leads : 0, sources, forms, reasons, months,
+    stages: order.map(stage => stageRows.find(row => row.stage === stage) || { stage, total: 0, value: 0 })
+  };
 }
 
 async function route(req: IncomingMessage, res: ServerResponse) {
@@ -118,7 +185,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
   // Em produção, o endereço *.vercel.app leva para o domínio oficial (PUBLIC_URL).
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
   if (config.publicUrl && process.env.VERCEL_ENV === 'production' && host.endsWith('.vercel.app') && host !== config.publicUrl.host && ['GET', 'HEAD'].includes(method || '')) {
@@ -134,7 +201,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   }
 
   // Na Vercel os arquivos de public/ são servidos pela CDN. Este trecho atende o servidor local.
-  if (method === 'GET' && (path === '/styles.css' || path === '/compartilhar.svg' || path === '/manifest.webmanifest' || /^\/icons\/[\w.-]+\.png$/.test(path) || /^\/media\/[\w.-]+\.(?:svg|webp|avif|png|jpe?g)$/.test(path) || /^\/fonts\/[\w-]+\.woff2$/.test(path))) {
+  if (method === 'GET' && (path === '/styles.css' || path === '/compartilhar.svg' || path === '/manifest.webmanifest' || path === '/crm.js' || path === '/sw.js' || /^\/icons\/[\w.-]+\.png$/.test(path) || /^\/media\/[\w.-]+\.(?:svg|webp|avif|png|jpe?g)$/.test(path) || /^\/fonts\/[\w-]+\.woff2$/.test(path))) {
     try {
       const result = await readFile(new URL('../public' + path, import.meta.url));
       res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -145,6 +212,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     }
   }
   if (method === 'GET' && path === '/') return html(res, landing(url.searchParams));
+  if (method === 'GET' && path === '/privacidade') return html(res, privacy());
   // Endereços antigos /p/<página> continuam funcionando.
   const legacy = path.match(/^\/p\/([a-z0-9]+(?:-[a-z0-9]+)*)$/);
   if (legacy && method === 'GET') return redirect(res, '/' + legacy[1] + url.search, 301);
@@ -160,7 +228,12 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (method === 'POST') {
       const fields = await form(req);
       try {
-        await capture(fields, page);
+        const lead = await capture(fields, page);
+        if (lead) await notifyLead(lead, originOf(req));
+        if (page.slug === 'whatsapp' && brand.whatsapp) {
+          const text = `Olá! Sou ${fields.name}.${fields.notes ? ' ' + fields.notes.slice(0, 500) : ''}`;
+          return redirect(res, `https://wa.me/${brand.whatsapp}?text=${encodeURIComponent(text)}`);
+        }
       } catch (error) {
         const issue = error as Issue;
         if (!issue.status) console.error('Falha ao gravar orçamento:', issue.message);
@@ -192,6 +265,35 @@ async function route(req: IncomingMessage, res: ServerResponse) {
         account.name, account.email, await hashPassword(account.password));
       if (!created) throw httpError(409, 'O primeiro acesso já foi criado.');
       res.setHeader('Set-Cookie', await newSession(Number(created.id), secure));
+      return redirect(res, '/crm');
+    }
+  }
+  if (path === '/crm/esqueci') {
+    if (method === 'GET') return html(res, forgot(false, mailEnabled()));
+    if (method === 'POST') {
+      const fields = await form(req);
+      if (!await allowLogin('reset:' + clientIp(req))) return html(res, forgot(true), 429);
+      const reset = mailEnabled() ? await createReset((fields.email || '').trim().toLowerCase().slice(0, 254)) : undefined;
+      if (reset) {
+        const link = (config.publicUrl?.origin || originOf(req)) + '/crm/redefinir?t=' + reset.token;
+        await sendMail([reset.email], 'Criar nova senha · Anima Kids Festa', `Olá, ${reset.name}!\n\nPara criar uma nova senha no CRM, abra o link abaixo. Ele vale por 1 hora.\n\n${link}\n\nSe você não pediu, ignore este e-mail.`);
+      }
+      return html(res, forgot(true));
+    }
+  }
+  if (path === '/crm/redefinir') {
+    if (method === 'GET') {
+      const token = url.searchParams.get('t') || '';
+      return await resetUser(token) ? html(res, resetPassword(token)) : html(res, forgot(false, mailEnabled()).replace('<h1>Esqueci minha senha</h1>', '<h1>Esqueci minha senha</h1>' + alert('Este link expirou ou já foi usado. Peça um novo.')), 410);
+    }
+    if (method === 'POST') {
+      const fields = await form(req);
+      const id = await resetUser(fields.t || '');
+      if (!id) return html(res, forgot(false, mailEnabled()), 410);
+      if (!validPassword(fields.password)) return html(res, resetPassword(fields.t, 'Use uma senha com pelo menos 12 caracteres.'), 422);
+      if (fields.password !== fields.confirm) return html(res, resetPassword(fields.t, 'As duas senhas não são iguais.'), 422);
+      await setPassword(id, fields.password);
+      res.setHeader('Set-Cookie', await newSession(id, secure));
       return redirect(res, '/crm');
     }
   }
@@ -227,9 +329,107 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       const { rows, totals } = await getDashboard(url.searchParams);
       return html(res, await dashboard(user, url.searchParams, rows, totals, url.searchParams.get('view') === 'lista'));
     }
+    if (method === 'GET' && path === '/crm/menu') return html(res, menu(user));
+    if (path === '/crm/conta') {
+      if (method === 'GET') return html(res, account(user));
+      if (method === 'POST') {
+        const fields = await form(req);
+        if (!await checkPassword(user.id, fields.current || '')) return html(res, account(user, '', { message: 'A senha atual está incorreta.', field: 'current' }), 422);
+        if (!validPassword(fields.password)) return html(res, account(user, '', { message: 'Use uma senha com pelo menos 12 caracteres.', field: 'password' }), 422);
+        if (fields.password !== fields.confirm) return html(res, account(user, '', { message: 'As duas senhas não são iguais.', field: 'confirm' }), 422);
+        await setPassword(user.id, fields.password, req.headers.cookie);
+        return html(res, account(user, 'Senha alterada.'));
+      }
+    }
+    if (method === 'GET' && path === '/crm/celular') {
+      return html(res, phonePage(user, await devicesOf(user.id), pushEnabled() ? vapidPublicKey : '', url.searchParams.has('ligado') ? 'Avisos ligados neste aparelho.' : url.searchParams.has('teste') ? 'Aviso de teste enviado. Ele chega em alguns segundos.' : ''));
+    }
+    if (method === 'POST' && path === '/crm/celular/avisos') {
+      const fields = await form(req);
+      res.setHeader('Content-Type', 'application/json');
+      if (fields.remove === '1') {
+        await unsubscribe(user.id, fields.endpoint || '');
+        return res.end('{"ok":true}');
+      }
+      if (!pushEnabled() || !await subscribe(user.id, fields.endpoint || '', fields.p256dh || '', fields.auth || '')) return res.writeHead(422).end('{"ok":false}');
+      return res.end('{"ok":true}');
+    }
+    if (method === 'POST' && path === '/crm/celular/teste') {
+      await sendPush({ title: 'Anima CRM', body: 'Tudo certo! Os avisos estão chegando neste aparelho.', url: '/crm/agenda', tag: 'teste' }, [user.id]);
+      return redirect(res, '/crm/celular?teste=1');
+    }
+    if (method === 'GET' && path === '/crm/relatorios') return html(res, reports(user, await getReport(url.searchParams)));
+    if (method === 'GET' && path === '/crm/exportar.csv') {
+      if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem exportar.');
+      const { rows } = await getDashboard(url.searchParams, 10_000);
+      const stamp = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+      res.setHeader('Content-Disposition', `attachment; filename="leads-anima-kids-${stamp}.csv"`);
+      return res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8' }).end(toCsv(rows));
+    }
+    if (path === '/crm/ajustes') {
+      if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem acessar esta área.');
+      if (method === 'GET') return html(res, settingsPage(user, await getSettings(), url.searchParams.get('salvo') === '1'));
+      if (method === 'POST') {
+        const fields = await form(req);
+        const problem = await saveSettings(fields);
+        return problem ? html(res, settingsPage(user, fields, false, problem), 422) : redirect(res, '/crm/ajustes?salvo=1');
+      }
+    }
+    const document = path.match(/^\/crm\/oportunidades\/([1-9][0-9]{0,14})\/(proposta|termo-imagem)\.pdf$/);
+    if (document && method === 'GET') {
+      const lead = await getLead(Number(document[1]));
+      if (!lead) throw httpError(404, 'Oportunidade não encontrada.');
+      const bytes = document[2] === 'proposta' ? await proposalPdf(lead, await getSettings(), user.name) : await imageTermPdf(lead);
+      const file = `${document[2]}-${String(lead.contact_name).normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}.pdf`;
+      res.setHeader('Content-Disposition', `inline; filename="${file}"`);
+      return res.writeHead(200, { 'Content-Type': 'application/pdf' }).end(Buffer.from(bytes));
+    }
+    const move = path.match(/^\/crm\/oportunidades\/([1-9][0-9]{0,14})\/mover$/);
+    if (move && method === 'POST') {
+      const fields = await form(req);
+      try {
+        const result = await moveLead(Number(move[1]), fields.stage || '', fields.version || '', user);
+        res.setHeader('Content-Type', 'application/json');
+        return res.end(JSON.stringify(result === 'details' ? { redirect: `/crm/oportunidades/${move[1]}?etapa=${fields.stage}` } : { ok: true }));
+      } catch (error) {
+        const issue = error as Issue;
+        if (!issue.status) throw error;
+        return res.writeHead(issue.status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: issue.message }));
+      }
+    }
     if (method === 'GET' && path === '/crm/agenda') {
-      const rows = await db.all(selectLead + " WHERE o.stage='confirmed' ORDER BY o.event_date, o.id");
-      return html(res, agenda(user, rows));
+      const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+      const message = url.searchParams.has('criado') ? 'Evento salvo na agenda.' : '';
+      if (url.searchParams.get('ver') === 'lista') {
+        const rows = await db.all(selectLead + " WHERE o.stage='confirmed' AND o.event_date >= ? ORDER BY o.event_date, o.id", todayIso);
+        return html(res, agenda(user, rows, { list: true, month: todayIso.slice(0, 7), today: todayIso, message }));
+      }
+      const asked = url.searchParams.get('mes') || '';
+      const month = /^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? asked : todayIso.slice(0, 7);
+      // Mostra também os dias vizinhos que aparecem no quadro (até 6 dias antes e 14 depois).
+      const rows = await db.all(selectLead + ` WHERE o.event_date BETWEEN (?::date - 6) AND ((?::date + interval '1 month')::date + 13)
+        AND (o.stage = 'confirmed' OR o.stage IN ('proposal','negotiation')) ORDER BY o.event_date, o.stage = 'confirmed' DESC, o.id`, month + '-01', month + '-01');
+      return html(res, agenda(user, rows, { list: false, month, today: todayIso, message }));
+    }
+    if (path === '/crm/agenda/novo') {
+      const safeBack = (value: string) => /^\/crm\/agenda(\?[\w=&.-]*)?$/.test(value) ? value : '/crm/agenda';
+      if (method === 'GET') {
+        const day = url.searchParams.get('data') || '';
+        const month = url.searchParams.get('mes') || day.slice(0, 7);
+        return html(res, await eventForm(user, { event_date: validDate(day) ? day : '' }, month ? '/crm/agenda?mes=' + month : '/crm/agenda'));
+      }
+      if (method === 'POST') {
+        const fields = await form(req);
+        const back = safeBack(fields.back || '');
+        try {
+          await createEvent(fields, user);
+        } catch (error) {
+          const issue = error as FormError;
+          if (!(issue instanceof FormError)) throw error;
+          return html(res, await eventForm(user, fields, back, { message: issue.message, field: issue.field }), 422);
+        }
+        return redirect(res, '/crm/agenda?mes=' + fields.event_date.slice(0, 7) + '&criado=1');
+      }
     }
     if (['/crm/paginas', '/crm/links', '/crm/equipe'].some(prefix => path === prefix || path.startsWith(prefix + '/'))) {
       if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem acessar esta área.');
@@ -240,7 +440,11 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       const id = Number(match[1]);
       const lead = await getLead(id);
       if (!lead) throw httpError(404, 'Oportunidade não encontrada.');
-      if (method === 'GET') return html(res, await detail(user, lead));
+      if (method === 'GET') {
+        const wanted = url.searchParams.get('etapa');
+        const preset = wanted && Object.hasOwn(stages, wanted) ? { ...lead, stage: wanted } : lead;
+        return html(res, await detail(user, preset, undefined, wanted === 'confirmed' ? 'Para confirmar, informe a data e marque que verificou a disponibilidade. Depois clique em Salvar.' : wanted === 'lost' ? 'Informe o motivo da perda e clique em Salvar.' : undefined));
+      }
       if (method === 'POST') {
         const fields = await form(req);
         try {
@@ -268,6 +472,13 @@ async function admin(req: IncomingMessage, res: ServerResponse, url: URL, user: 
     if (method === 'GET') return html(res, team(user, await list(), undefined, undefined, saved));
     if (method === 'POST') {
       const fields = await form(req);
+      if (fields.action === 'password') {
+        const target = Number(fields.id);
+        if (!validPassword(fields.password)) return html(res, team(user, await list(), undefined, { message: 'Use uma senha com pelo menos 12 caracteres.' }), 422);
+        if (!Number.isSafeInteger(target) || !await db.get('SELECT 1 FROM users WHERE id=?', target)) throw httpError(404, 'Pessoa não encontrada.');
+        await setPassword(target, fields.password);
+        return redirect(res, '/crm/equipe?salvo=1');
+      }
       if (fields.action === 'toggle') {
         const target = Number(fields.id);
         if (target === user.id) return html(res, team(user, await list(), undefined, { message: 'Você não pode desativar o próprio acesso.' }), 422);

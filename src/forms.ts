@@ -28,6 +28,8 @@ export type CaptureForm = {
 export const themes = { pink: 'Pink festa', sky: 'Azul céu', sun: 'Amarelo sol', purple: 'Roxo' } as const;
 export type Theme = keyof typeof themes;
 export const defaultSlug = 'orcamento';
+/** Páginas usadas pelo próprio site: o endereço não muda e elas não podem ser pausadas. */
+export const fixedSlugs = ['orcamento', 'whatsapp'];
 export const choiceTypes: QuestionType[] = ['radio', 'select', 'checkboxes'];
 
 export class FormError extends Error {
@@ -73,9 +75,9 @@ const text = (fields: Record<string, string>, key: string, label: string, min: n
 
 /** Lê os campos do editor de páginas do CRM e devolve uma configuração validada. */
 export async function formFromFields(fields: Record<string, string>, current?: CaptureForm) {
-  const isDefault = current?.slug === defaultSlug;
+  const isDefault = current ? fixedSlugs.includes(current.slug) : false;
   const typed = (fields.slug || '').trim().toLowerCase();
-  const slug = isDefault ? defaultSlug : typed || toSlug(fields.name || '');
+  const slug = isDefault ? current!.slug : typed || toSlug(fields.name || '');
   if (!isDefault && !slugPattern.test(slug)) {
     throw new FormError('Use no endereço apenas letras minúsculas sem acento, números e hífens. Exemplo: festa-escola.', 'slug');
   }
