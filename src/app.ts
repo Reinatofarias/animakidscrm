@@ -9,7 +9,7 @@ import { capture, getLead, selectLead, updateLead, validDate } from './crm.ts';
 import type { Fields } from './crm.ts';
 import { agenda, alert, dashboard, detail, landing, layout, linkEditor, linksPage, login, pageEditor, pages, quote, quoteStart, setup, team, thanks, unavailable } from './views.ts';
 import { defaultSlug, formFromFields, getForm, getFormBySlug, listForms, saveForm } from './forms.ts';
-import { destination, getLink, linkByCode, linkFromFields, saveLink } from './links.ts';
+import { destination, getLink, linkByCode, linkBySlug, linkFromFields, linkPath, saveLink } from './links.ts';
 
 type Issue = Error & { status?: number; field?: string };
 
@@ -49,7 +49,9 @@ function originOf(req: IncomingMessage) {
 const clientIp = (req: IncomingMessage) =>
   String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'desconhecido';
 
-const mime = { woff2: 'font/woff2', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+const mime = { webmanifest: 'application/manifest+json', woff2: 'font/woff2', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+
+const today = "(now() AT TIME ZONE 'America/Sao_Paulo')::date";
 
 async function getDashboard(params: URLSearchParams) {
   const conditions: string[] = [];
@@ -85,6 +87,9 @@ async function getDashboard(params: URLSearchParams) {
     conditions.push('o.form_id=?');
     bindings.push(Number(formId));
   }
+  const due = params.get('retorno');
+  if (due === 'hoje') conditions.push(`o.follow_up = ${today} AND o.stage NOT IN ('confirmed','lost')`);
+  if (due === 'atrasado') conditions.push(`o.follow_up < ${today} AND o.stage NOT IN ('confirmed','lost')`);
   const origin = params.get('origin')?.trim().slice(0, 250);
   if (origin) {
     conditions.push(`(strpos(${fold('o.origin')}, ${fold('?')}) > 0 OR strpos(${fold("coalesce(o.campaign->>'utm_source','')")}, ${fold('?')}) > 0 OR strpos(${fold("coalesce(o.campaign->>'origem','')")}, ${fold('?')}) > 0)`);
@@ -93,11 +98,15 @@ async function getDashboard(params: URLSearchParams) {
   conditions.push(...dateConditions.map(condition => condition.replace('created_at', 'o.created_at')));
   const where = conditions.length ? ' WHERE ' + conditions.join(' AND ') : '';
   const dates = dateConditions.length ? ' AND ' + dateConditions.join(' AND ') : '';
-  const [rows, metrics] = await Promise.all([
+  const [rows, metrics, focus] = await Promise.all([
     db.all(selectLead + where + ' ORDER BY o.created_at DESC, o.id DESC LIMIT 500', ...bindings, ...dateBindings),
-    db.all("SELECT substr(kind,7) AS stage, count(DISTINCT opportunity_id) AS total FROM history WHERE kind IN ('stage:new','stage:proposal','stage:confirmed')" + dates + ' GROUP BY kind', ...dateBindings)
+    db.all("SELECT substr(kind,7) AS stage, count(DISTINCT opportunity_id) AS total FROM history WHERE kind IN ('stage:new','stage:proposal','stage:confirmed')" + dates + ' GROUP BY kind', ...dateBindings),
+    db.get(`SELECT count(*) FILTER (WHERE follow_up = ${today}) AS today, count(*) FILTER (WHERE follow_up < ${today}) AS late,
+      count(*) FILTER (WHERE owner_id IS NULL) AS unassigned FROM opportunities WHERE stage NOT IN ('confirmed','lost')`)
   ]);
-  return { rows, totals: Object.fromEntries(metrics.map(item => [String(item.stage), Number(item.total)])) };
+  const totals = Object.fromEntries(metrics.map(item => [String(item.stage), Number(item.total)]));
+  for (const key of ['today', 'late', 'unassigned']) totals[key] = Number(focus?.[key] ?? 0);
+  return { rows, totals };
 }
 
 async function route(req: IncomingMessage, res: ServerResponse) {
@@ -109,7 +118,12 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+  // Em produção, o endereço *.vercel.app leva para o domínio oficial (PUBLIC_URL).
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+  if (config.publicUrl && process.env.VERCEL_ENV === 'production' && host.endsWith('.vercel.app') && host !== config.publicUrl.host && ['GET', 'HEAD'].includes(method || '')) {
+    return redirect(res, config.publicUrl.origin + url.pathname + url.search, 308);
+  }
   if (path === '/crm' || path.startsWith('/crm/')) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   if (method === 'POST') {
     const sent = req.headers.origin;
@@ -120,7 +134,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   }
 
   // Na Vercel os arquivos de public/ são servidos pela CDN. Este trecho atende o servidor local.
-  if (method === 'GET' && (path === '/styles.css' || path === '/compartilhar.svg' || /^\/media\/[\w.-]+\.(?:svg|webp|avif|png|jpe?g)$/.test(path) || /^\/fonts\/[\w-]+\.woff2$/.test(path))) {
+  if (method === 'GET' && (path === '/styles.css' || path === '/compartilhar.svg' || path === '/manifest.webmanifest' || /^\/icons\/[\w.-]+\.png$/.test(path) || /^\/media\/[\w.-]+\.(?:svg|webp|avif|png|jpe?g)$/.test(path) || /^\/fonts\/[\w-]+\.woff2$/.test(path))) {
     try {
       const result = await readFile(new URL('../public' + path, import.meta.url));
       res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -131,10 +145,16 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     }
   }
   if (method === 'GET' && path === '/') return html(res, landing(url.searchParams));
-  const slug = path === '/orcamento' ? defaultSlug : path.match(/^\/p\/([a-z0-9]+(?:-[a-z0-9]+)*)$/)?.[1];
-  if (slug && path !== '/p/' + defaultSlug) {
-    const page = await getFormBySlug(slug);
-    if (!page) throw httpError(404, 'Página não encontrada.');
+  // Endereços antigos /p/<página> continuam funcionando.
+  const legacy = path.match(/^\/p\/([a-z0-9]+(?:-[a-z0-9]+)*)$/);
+  if (legacy && method === 'GET') return redirect(res, '/' + legacy[1] + url.search, 301);
+  const slug = !path.startsWith('/crm') ? path.match(/^\/([a-z0-9]+(?:-[a-z0-9]+)*)$/)?.[1] : undefined;
+  const page = slug ? await getFormBySlug(slug) : undefined;
+  if (!page && slug && method === 'GET') {
+    const link = await linkBySlug(slug);
+    if (link) return redirect(res, destination(link), 302);
+  }
+  if (page) {
     if (!page.active) return html(res, unavailable(), 404);
     if (method === 'GET') return html(res, quoteStart(page, url.searchParams));
     if (method === 'POST') {
@@ -285,20 +305,20 @@ async function admin(req: IncomingMessage, res: ServerResponse, url: URL, user: 
     const current = linkMatch[1] === 'novo' ? undefined : await getLink(Number(linkMatch[1]));
     if (linkMatch[1] !== 'novo' && !current) throw httpError(404, 'Link não encontrado.');
     if (linkMatch[2] && current && method === 'GET') {
-      const target = (config.publicUrl?.origin || origin) + '/r/' + current.code;
+      const target = (config.publicUrl?.origin || origin) + linkPath(current);
       const options = { errorCorrectionLevel: 'M' as const, margin: 2, color: { dark: '#152169', light: '#ffffff' } };
       res.setHeader('Content-Disposition', `inline; filename="qrcode-${current.code}.${linkMatch[3]}"`);
       if (linkMatch[3] === 'svg') return res.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end(await QRCode.toString(target, { ...options, type: 'svg' }));
       return res.writeHead(200, { 'Content-Type': 'image/png' }).end(await QRCode.toBuffer(target, { ...options, width: 1200 }));
     }
     if (!linkMatch[2] && method === 'GET') {
-      const preset = current ? undefined : { target: url.searchParams.get('target') || 'landing', channel: 'instagram_bio' } as Fields;
+      const preset = current ? undefined : { target: url.searchParams.get('target') || String((await getFormBySlug(defaultSlug))?.id ?? 'landing'), channel: url.searchParams.get('canal') || '' } as Fields;
       return html(res, await linkEditor(user, current, preset, undefined, origin, saved));
     }
     if (!linkMatch[2] && method === 'POST') {
       const fields = await form(req);
       try {
-        const id = await saveLink(current?.id ?? null, await linkFromFields(fields));
+        const id = await saveLink(current?.id ?? null, await linkFromFields(fields, current));
         return redirect(res, '/crm/links/' + id + '?salvo=1');
       } catch (error) {
         const issue = error as Issue;

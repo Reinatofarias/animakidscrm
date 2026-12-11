@@ -1,6 +1,6 @@
 # Anima Kids Festa
 
-Landing page em `/`, formulário de orçamento em `/orcamento`, páginas de captura em `/p/<endereço>` e área comercial privada em `/crm`. Usa TypeScript, HTML renderizado no servidor e PostgreSQL (Supabase). Publica na Vercel como uma função Node.js.
+Landing page em `/`, formulário de orçamento em `/orcamento`, páginas de captura em `/<endereço>` e área comercial privada em `/crm`. Usa TypeScript, HTML renderizado no servidor e PostgreSQL (Supabase). Publica na Vercel como uma função Node.js.
 
 ## Publicação na Vercel com Supabase
 
@@ -33,10 +33,12 @@ Administradores podem atribuir e editar qualquer oportunidade, gerenciar página
 
 No CRM, administradores encontram **Páginas** e **Links e UTMs** no menu.
 
-- **Páginas**: crie páginas de captura em `/p/<endereço>` com título, texto, cor, texto do botão e mensagem pós-envio próprios. Ligue ou desligue cidade, data, tipo de evento e observações, edite as opções de tipo de evento e adicione perguntas extras (resposta curta ou longa, escolha única, múltipla escolha, data, número). Nome e WhatsApp são sempre obrigatórios. A página padrão `/orcamento`, usada pela landing, também é editável. As respostas aparecem na ficha da oportunidade.
-- **Links e UTMs**: crie um link por canal (Instagram bio, stories, anúncios, WhatsApp, cartão de visita, panfleto, Google, indicação ou um canal próprio). Cada link tem utm_source, utm_medium e utm_campaign padronizados, um endereço curto `/r/<código>` e QR Code em PNG e SVG para impressão. Os cartões impressos apontam para o link curto, então é possível mudar a campanha ou a página de destino depois sem reimprimir. A tela mostra leads e eventos confirmados por link e por fonte.
+- **Páginas**: crie páginas de captura em `/<endereço>` com título, texto, cor, texto do botão e mensagem pós-envio próprios. Ligue ou desligue cidade, data, tipo de evento e observações, edite as opções de tipo de evento e adicione perguntas extras (resposta curta ou longa, escolha única, múltipla escolha, data, número). Nome e WhatsApp são sempre obrigatórios. A página padrão `/orcamento`, usada pela landing, também é editável. As respostas aparecem na ficha da oportunidade.
+- **Links**: escolha a página e onde vai divulgar (Instagram bio, stories, anúncios, WhatsApp, cartão de visita, panfleto, Google, indicação ou outro lugar). O CRM cria um endereço legível como `/orcamento-instagram`, preenche as UTMs sozinho e gera o QR Code em PNG e SVG. Nome, endereço e campanha ficam em "Opções avançadas". O link curto antigo `/r/<código>` continua funcionando. Os cartões impressos apontam para o link curto, então é possível mudar a campanha ou a página de destino depois sem reimprimir. A tela mostra leads e eventos confirmados por link e por fonte.
 
-Configure `PUBLIC_URL` antes de imprimir QR Codes, para que eles apontem para o endereço público.
+Configure `PUBLIC_URL` antes de imprimir QR Codes, para que eles apontem para o endereço público. Em produção, quem abrir o endereço `*.vercel.app` é levado para o `PUBLIC_URL`.
+
+O CRM pode ser instalado no celular como aplicativo: abra `/crm` no Chrome (Android) ou Safari (iPhone) e use "Adicionar à tela inicial".
 
 ## Marca e campanhas
 
