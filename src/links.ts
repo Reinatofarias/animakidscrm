@@ -26,11 +26,12 @@ const select = `SELECT l.*, f.name AS form_name, f.slug AS form_slug,
   (SELECT count(*) FROM opportunities o WHERE o.link_id=l.id) AS leads,
   (SELECT count(*) FROM opportunities o WHERE o.link_id=l.id AND o.stage='confirmed') AS confirmed
   FROM links l LEFT JOIN forms f ON f.id=l.form_id`;
-export const listLinks = (formId?: number) => (formId
-  ? db.prepare(select + ' WHERE l.form_id=? ORDER BY l.created_at DESC').all(formId)
-  : db.prepare(select + ' ORDER BY l.created_at DESC').all()) as unknown as TrackedLink[];
-export const getLink = (id: number) => db.prepare(select + ' WHERE l.id=?').get(id) as unknown as TrackedLink | undefined;
-export const linkByCode = (code: string) => /^[a-z0-9]{6}$/.test(code) ? db.prepare(select + ' WHERE l.code=?').get(code) as unknown as TrackedLink | undefined : undefined;
+const typed = (row?: Record<string, unknown>) => row && { ...row, id: Number(row.id), form_id: row.form_id == null ? null : Number(row.form_id) } as unknown as TrackedLink;
+export const listLinks = async (formId?: number) => (formId
+  ? await db.all(select + ' WHERE l.form_id=? ORDER BY l.created_at DESC', formId)
+  : await db.all(select + ' ORDER BY l.created_at DESC')).map(row => typed(row)!);
+export const getLink = async (id: number) => typed(await db.get(select + ' WHERE l.id=?', id));
+export const linkByCode = async (code: string) => /^[a-z0-9]{6}$/.test(code) ? typed(await db.get(select + ' WHERE l.code=?', code)) : undefined;
 
 /** Endereço final com as UTMs, para onde o link curto redireciona. */
 export function destination(link: TrackedLink) {
@@ -39,13 +40,13 @@ export function destination(link: TrackedLink) {
   return (link.form_slug ? pagePath(link.form_slug) : '/') + '?' + params;
 }
 
-export function linkFromFields(fields: Record<string, string>) {
+export async function linkFromFields(fields: Record<string, string>) {
   const name = (fields.name || '').trim();
   if (name.length < 2 || name.length > 80) throw new FormError('Dê um nome ao link, com 2 a 80 caracteres. Exemplo: Cartão de visita 2027.', 'name');
   const channel = fields.channel as Channel;
   if (!Object.hasOwn(channels, channel)) throw new FormError('Escolha o canal onde o link será usado.', 'channel');
   const formId = fields.target === 'landing' ? null : Number(fields.target);
-  if (formId !== null && !getForm(formId)) throw new FormError('Escolha a página de destino.', 'target');
+  if (formId !== null && (!Number.isSafeInteger(formId) || !await getForm(formId))) throw new FormError('Escolha a página de destino.', 'target');
   const source = channel === 'outro' ? slugify(fields.utm_source) : channels[channel].source;
   const medium = channel === 'outro' ? slugify(fields.utm_medium) : channels[channel].medium;
   if (!source) throw new FormError('Informe a fonte (utm_source). Exemplo: radio_local.', 'utm_source');
@@ -55,22 +56,21 @@ export function linkFromFields(fields: Record<string, string>) {
   return { name, channel, form_id: formId, utm_source: source, utm_medium: medium, utm_campaign: campaign, utm_content: slugify(fields.utm_content) };
 }
 
-export function saveLink(id: number | null, data: ReturnType<typeof linkFromFields>) {
-  const now = new Date().toISOString();
-  const values = [data.name, data.channel, data.form_id, data.utm_source, data.utm_medium, data.utm_campaign, data.utm_content, now];
+export async function saveLink(id: number | null, data: Awaited<ReturnType<typeof linkFromFields>>) {
+  const values = [data.name, data.channel, data.form_id, data.utm_source, data.utm_medium, data.utm_campaign, data.utm_content];
   if (id !== null) {
-    db.prepare('UPDATE links SET name=?,channel=?,form_id=?,utm_source=?,utm_medium=?,utm_campaign=?,utm_content=?,updated_at=? WHERE id=?').run(...values, id);
+    await db.run('UPDATE links SET name=?,channel=?,form_id=?,utm_source=?,utm_medium=?,utm_campaign=?,utm_content=?,updated_at=now() WHERE id=?', ...values, id);
     return id;
   }
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = randomBytes(6).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6);
-    if (code.length < 6 || db.prepare('SELECT 1 FROM links WHERE code=?').get(code)) continue;
-    return Number(db.prepare('INSERT INTO links (code,name,channel,form_id,utm_source,utm_medium,utm_campaign,utm_content,updated_at,created_at) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id')
-      .get(code, ...values, now)!.id);
+    if (code.length < 6) continue;
+    const row = await db.get('INSERT INTO links (code,name,channel,form_id,utm_source,utm_medium,utm_campaign,utm_content) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (code) DO NOTHING RETURNING id', code, ...values);
+    if (row) return Number(row.id);
   }
   throw new Error('Não foi possível gerar o código do link.');
 }
 
 /** Leads por fonte, considerando também UTMs de links externos. */
-export const sourceReport = () => db.prepare(`SELECT coalesce(nullif(json_extract(campaign,'$.utm_source'),''), CASE origin WHEN '/' THEN 'direto (landing)' ELSE 'direto' END) AS source,
-  count(*) AS leads, sum(stage='confirmed') AS confirmed FROM opportunities GROUP BY 1 ORDER BY leads DESC LIMIT 20`).all();
+export const sourceReport = () => db.all(`SELECT coalesce(nullif(campaign->>'utm_source',''), CASE origin WHEN '/' THEN 'direto (landing)' ELSE 'direto' END) AS source,
+  count(*) AS leads, count(*) FILTER (WHERE stage='confirmed') AS confirmed FROM opportunities GROUP BY 1 ORDER BY leads DESC LIMIT 20`);

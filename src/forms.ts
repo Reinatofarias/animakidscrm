@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { db, transaction } from './db.ts';
+import { db, json } from './db.ts';
 import type { User } from './auth.ts';
 
 export const questionTypes = {
@@ -41,13 +41,13 @@ export class FormError extends Error {
 
 function parse(row: Record<string, unknown> | undefined): CaptureForm | undefined {
   if (!row) return;
-  return { ...row, config: JSON.parse(String(row.config)), active: row.active === 1 } as unknown as CaptureForm;
+  return { ...row, id: Number(row.id), leads: Number(row.leads ?? 0), config: json(row.config, {}), active: row.active === true || row.active === 1 } as unknown as CaptureForm;
 }
-export const getForm = (id: number) => parse(db.prepare('SELECT * FROM forms WHERE id=?').get(id));
-export const getFormBySlug = (slug: string) => parse(db.prepare('SELECT * FROM forms WHERE slug=?').get(slug));
-export const listForms = () => db.prepare(`SELECT f.*, (SELECT count(*) FROM opportunities o WHERE o.form_id=f.id) AS leads
-  FROM forms f ORDER BY f.slug<>'${defaultSlug}', f.created_at DESC`).all().map(row => parse(row)!);
-export const formOptions = () => db.prepare('SELECT id,name FROM forms ORDER BY name').all();
+export const getForm = async (id: number) => parse(await db.get('SELECT * FROM forms WHERE id=?', id));
+export const getFormBySlug = async (slug: string) => parse(await db.get('SELECT * FROM forms WHERE slug=?', slug));
+export const listForms = async () => (await db.all(`SELECT f.*, (SELECT count(*) FROM opportunities o WHERE o.form_id=f.id) AS leads
+  FROM forms f ORDER BY f.slug<>'${defaultSlug}', f.created_at DESC`)).map(row => parse(row)!);
+export const formOptions = () => db.all('SELECT id,name FROM forms ORDER BY name');
 export const pagePath = (slug: string) => slug === defaultSlug ? '/orcamento' : '/p/' + slug;
 
 const lines = (value = '') => [...new Set(value.split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
@@ -60,15 +60,15 @@ const text = (fields: Record<string, string>, key: string, label: string, min: n
 };
 
 /** Lê os campos do editor de páginas do CRM e devolve uma configuração validada. */
-export function formFromFields(fields: Record<string, string>, current?: CaptureForm) {
+export async function formFromFields(fields: Record<string, string>, current?: CaptureForm) {
   const isDefault = current?.slug === defaultSlug;
   const slug = isDefault ? defaultSlug : (fields.slug || '').trim().toLowerCase();
   if (!isDefault && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
     throw new FormError('Use no endereço apenas letras minúsculas sem acento, números e hífens. Exemplo: festa-escola.', 'slug');
   }
   if (slug.length > 60) throw new FormError('Use até 60 caracteres no endereço.', 'slug');
-  const conflict = db.prepare('SELECT id FROM forms WHERE slug=?').get(slug);
-  if (conflict && conflict.id !== current?.id) throw new FormError('Já existe uma página com esse endereço.', 'slug');
+  const conflict = await db.get('SELECT id FROM forms WHERE slug=?', slug);
+  if (conflict && Number(conflict.id) !== current?.id) throw new FormError('Já existe uma página com esse endereço.', 'slug');
   const theme = fields.theme as Theme;
   if (!Object.hasOwn(themes, theme)) throw new FormError('Escolha uma cor para a página.', 'theme');
   const typeOptions = lines(fields.type_options);
@@ -120,17 +120,13 @@ export function formFromFields(fields: Record<string, string>, current?: Capture
   };
 }
 
-export function saveForm(id: number | null, data: ReturnType<typeof formFromFields>, user: User) {
-  return transaction(() => {
-    const now = new Date().toISOString();
-    const values = [data.slug, data.name, data.headline, data.intro, data.submit_label, data.success_message, data.theme, JSON.stringify(data.config), data.active ? 1 : 0, now, user.id];
-    if (id === null) {
-      return Number(db.prepare('INSERT INTO forms (slug,name,headline,intro,submit_label,success_message,theme,config,active,updated_at,updated_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id')
-        .get(...values, now)!.id);
-    }
-    db.prepare('UPDATE forms SET slug=?,name=?,headline=?,intro=?,submit_label=?,success_message=?,theme=?,config=?,active=?,updated_at=?,updated_by=? WHERE id=?').run(...values, id);
-    return id;
-  });
+export async function saveForm(id: number | null, data: Awaited<ReturnType<typeof formFromFields>>, user: User) {
+  const values = [data.slug, data.name, data.headline, data.intro, data.submit_label, data.success_message, data.theme, JSON.stringify(data.config), data.active, user.id];
+  if (id === null) {
+    return Number((await db.get('INSERT INTO forms (slug,name,headline,intro,submit_label,success_message,theme,config,active,updated_by) VALUES (?,?,?,?,?,?,?,?::jsonb,?,?) RETURNING id', ...values))!.id);
+  }
+  await db.run('UPDATE forms SET slug=?,name=?,headline=?,intro=?,submit_label=?,success_message=?,theme=?,config=?::jsonb,active=?,updated_by=?,updated_at=now() WHERE id=?', ...values, id);
+  return id;
 }
 
 /** Valida as respostas enviadas por um visitante para as perguntas da página. */

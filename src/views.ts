@@ -1,9 +1,10 @@
 ﻿import { randomUUID } from 'node:crypto';
 import { brand, config } from './config.ts';
-import { attributionKeys, stages, owners, canEdit, getLead } from './crm.ts';
+import { attributionKeys, stages, owners, canEdit } from './crm.ts';
 import type { Fields } from './crm.ts';
 import type { User } from './auth.ts';
-import { db } from './db.ts';
+import { db, json } from './db.ts';
+import type { Row } from './db.ts';
 import { choiceTypes, defaultSlug, formOptions, pagePath, questionTypes, themes } from './forms.ts';
 import type { CaptureForm, Question } from './forms.ts';
 import { channels, listLinks, sourceReport } from './links.ts';
@@ -44,7 +45,8 @@ export const icon = (name: string, className = 'icon') =>
 const wordmark = `<span class="brand-lockup">${brand.logo ? `<img class="logo" src="${h(brand.logo)}" alt="" width="128" height="128">` : ''}<span class="wordmark"><span class="w-anima">Anima</span> <span class="w-kids">Kids</span> <span class="w-festa">Festa</span></span></span>`;
 const option = (value: unknown, label: unknown, current: unknown) => `<option value="${h(value)}"${String(value) === String(current ?? '') ? ' selected' : ''}>${h(label)}</option>`;
 const stageOptions = (value: unknown) => Object.entries(stages).map(([key, label]) => option(key, label, value)).join('');
-const ownerOptions = (value: unknown) => owners().map(row => option(row.id, row.name, value)).join('');
+type Named = { id: unknown; name: unknown };
+const ownerOptions = (list: Named[], value: unknown) => list.map(row => option(row.id, row.name, value)).join('');
 const date = (value: unknown) => value ? String(value).slice(0, 10).split('-').reverse().join('/') : 'A definir';
 const timestamp = (value: unknown) => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date(String(value)));
 const money = (value: unknown) => value == null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value) / 100);
@@ -73,7 +75,7 @@ export function layout(title: string, body: string, user?: User, page: 'home' | 
   ${page === 'home' ? `<meta name="description" content="${h(brand.description)}"><meta property="og:title" content="${h(brand.title)}"><meta property="og:description" content="${h(brand.description)}"><meta property="og:image" content="${h(image)}"><meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">` : ''}
   <link rel="icon" href="${h(brand.logo)}"><link rel="stylesheet" href="/styles.css"></head>`;
   if (user) {
-    const links = [['/crm', 'Funil'], ['/crm?view=lista', 'Lista'], ['/crm/agenda', 'Agenda'], ...(user.role === 'admin' ? [['/crm/paginas', 'Páginas'], ['/crm/links', 'Links e UTMs']] : [])];
+    const links = [['/crm', 'Funil'], ['/crm?view=lista', 'Lista'], ['/crm/agenda', 'Agenda'], ...(user.role === 'admin' ? [['/crm/paginas', 'Páginas'], ['/crm/links', 'Links e UTMs'], ['/crm/equipe', 'Equipe']] : [])];
     return `${head}<body class="crm"><a href="#conteudo" class="skip">Ir para o conteúdo</a><header class="crm-bar"><div class="crm-bar-inner">
     <a class="crm-brand" href="/crm">${wordmark}<span class="crm-tag">CRM</span></a>
     <nav aria-label="CRM">${links.map(([href, label]) => `<a href="${href}">${label}</a>`).join('')}</nav>
@@ -217,6 +219,29 @@ export function unavailable() {
     <a class="button button-pink" href="/orcamento">Pedir orçamento ${icon('arrow')}</a></div></div></div></section>`);
 }
 
+export function setup(values: Values = {}, error?: FieldIssue) {
+  const input = (key: string, label: string, type = 'text', extra = '') => `<div class="field"><label for="${key}">${label}</label><input id="${key}" name="${key}" type="${type}" value="${type === 'password' ? '' : h(values[key])}"${extra}${invalid(error, key)}>${fieldError(error, key)}</div>`;
+  return layout('Primeiro acesso', `<section class="capture login">${confetti}<div class="wrap narrow"><form class="form-card" method="post" action="/crm/configurar"><div class="rainbow" aria-hidden="true"></div><div class="form-body">
+    <h1 class="display small dark">Primeiro acesso</h1><p class="muted">Crie a conta de administrador do CRM. Esta tela some depois que a primeira conta existir.</p>${error && !error.field ? alert(error.message) : ''}
+    ${input('token', 'Código de configuração (SETUP_TOKEN)', 'password', ' required autocomplete="off"')}${input('name', 'Seu nome', 'text', ' required maxlength="80" autocomplete="name"')}
+    ${input('email', 'E-mail', 'email', ' required maxlength="254" autocomplete="username"')}${input('password', 'Senha (mínimo de 12 caracteres)', 'password', ' required minlength="12" maxlength="256" autocomplete="new-password"')}
+    <button class="button button-pink button-block">Criar administrador</button></div></form></div></section>`);
+}
+
+export function team(user: User, people: Row[], values: Values = {}, error?: FieldIssue, saved = false) {
+  return layout('Equipe', `<section class="crm-page"><div class="page-head"><div><p class="kicker">Acessos</p><h1>Equipe</h1><p class="muted">Administradores gerenciam páginas, links e a equipe. Atendentes cuidam das oportunidades.</p></div></div>
+  ${saved ? '<p class="notice" role="status">Equipe atualizada.</p>' : ''}${error && !error.field ? `<p class="alert" role="alert">${h(error.message)}</p>` : ''}
+  <div class="editor-grid"><section class="panel"><h2>Pessoas com acesso</h2><ul class="link-list">${people.map(person => `<li><div class="link-main"><strong>${h(person.name)}</strong><span class="muted">${h(person.email)}</span>
+    <span class="chip">${person.role === 'admin' ? 'Administrador' : 'Atendente'}${person.active ? '' : ' · desativado'}</span></div>
+    ${Number(person.id) === user.id ? '' : `<form method="post" action="/crm/equipe" class="card-actions"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="${h(person.id)}"><button class="button button-ghost small">${person.active ? 'Desativar acesso' : 'Reativar acesso'}</button></form>`}</li>`).join('')}</ul></section>
+  <form class="panel fields" method="post" action="/crm/equipe"><h2>${icon('plus')} Novo acesso</h2>
+    <label>Nome<input name="name" required maxlength="80" value="${h(values.name)}"${invalid(error, 'name')}>${fieldError(error, 'name')}</label>
+    <label>E-mail<input name="email" type="email" required maxlength="254" value="${h(values.email)}"${invalid(error, 'email')}>${fieldError(error, 'email')}</label>
+    <label>Senha inicial <span class="optional">(mínimo de 12 caracteres)</span><input name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"${invalid(error, 'password')}>${fieldError(error, 'password')}</label>
+    <label>Perfil<select name="role">${option('attendant', 'Atendente', values.role || 'attendant')}${option('admin', 'Administrador', values.role)}</select></label>
+    <button class="button button-pink">Criar acesso</button></form></div></section>`, user);
+}
+
 export function login(email = '', error?: string) {
   return layout('Entrar no CRM', `<section class="capture login">${confetti}<div class="wrap narrow"><form class="form-card" method="post" action="/crm/entrar"><div class="rainbow" aria-hidden="true"></div><div class="form-body">
     <h1 class="display small dark">Entrar no CRM</h1><p class="muted">Área exclusiva da equipe Anima Kids Festa.</p>${alert(error)}
@@ -225,11 +250,12 @@ export function login(email = '', error?: string) {
     <button class="button button-pink button-block">Entrar</button></div></form></div></section>`);
 }
 
-type Lead = NonNullable<ReturnType<typeof getLead>>;
+type Lead = Row;
 const stageLabel = (value: unknown) => stages[value as keyof typeof stages];
 const stageBadge = (value: unknown) => `<span class="stage-badge stage-${h(value)}">${h(stageLabel(value))}</span>`;
 
-export function dashboard(user: User, params: URLSearchParams, rows: Lead[], totals: Record<string, number>, list: boolean) {
+export async function dashboard(user: User, params: URLSearchParams, rows: Lead[], totals: Record<string, number>, list: boolean) {
+  const [ownerList, formList] = await Promise.all([owners(), formOptions()]);
   const value = (key: string) => params.get(key) || '';
   const base = new URLSearchParams([...params].filter(([key]) => key !== 'view')).toString();
   const filtered = [...params].some(([key, item]) => key !== 'view' && item);
@@ -251,8 +277,8 @@ export function dashboard(user: User, params: URLSearchParams, rows: Lead[], tot
   <details class="filter-box"${filtered ? ' open' : ''}><summary>Buscar e filtrar${filtered ? ' · filtros ativos' : ''}</summary><form class="filters panel" action="/crm"><input type="hidden" name="view" value="${list ? 'lista' : 'kanban'}">
     <label class="grow">Buscar<input name="q" type="search" maxlength="120" placeholder="Nome ou telefone" value="${h(value('q'))}"></label>
     <label>Etapa<select name="stage"><option value="">Todas</option>${stageOptions(value('stage'))}</select></label>
-    <label>Responsável<select name="owner"><option value="">Todos</option>${option('none', 'Sem responsável', value('owner'))}${ownerOptions(value('owner'))}</select></label>
-    <label>Página de captura<select name="form"><option value="">Todas</option>${formOptions().map(row => option(row.id, row.name, value('form'))).join('')}</select></label>
+    <label>Responsável<select name="owner"><option value="">Todos</option>${option('none', 'Sem responsável', value('owner'))}${ownerOptions(ownerList, value('owner'))}</select></label>
+    <label>Página de captura<select name="form"><option value="">Todas</option>${formList.map(row => option(row.id, row.name, value('form'))).join('')}</select></label>
     <label>Origem ou UTM<input name="origin" maxlength="250" placeholder="instagram, cartao…" value="${h(value('origin'))}"></label>
     <label>De<input name="from" type="date" value="${h(value('from'))}"></label><label>Até<input name="to" type="date" value="${h(value('to'))}"></label>
     <div class="filter-actions"><button class="button button-navy small">Filtrar</button>${filtered ? `<a class="button button-ghost small" href="/crm${list ? '?view=lista' : ''}">Limpar</a>` : ''}</div></form></details>
@@ -260,18 +286,19 @@ export function dashboard(user: User, params: URLSearchParams, rows: Lead[], tot
   ${list ? (rows.length ? table : '<p class="empty panel">Nenhuma oportunidade encontrada.</p>') : board}</section>`, user);
 }
 
-export function detail(user: User, row: Lead, values?: Fields, error?: string) {
+export async function detail(user: User, row: Lead, values?: Fields, error?: string) {
+  const ownerList = user.role === 'admin' ? await owners() : [];
   const form: Record<string, unknown> = values || {
     ...row, owner: row.owner_id, proposal: row.proposal_cents == null ? '' : (Number(row.proposal_cents) / 100).toFixed(2).replace('.', ',')
   };
-  const campaign = Object.entries(JSON.parse(String(row.campaign))).map(([key, item]) => `<dt>${h(campaignLabels[key] || key)}</dt><dd>${h(item)}</dd>`).join('');
-  const answers = (JSON.parse(String(row.answers || '[]')) as { label: string; value: string }[]).map(item => `<dt>${h(item.label)}</dt><dd class="preserve">${h(item.value)}</dd>`).join('');
-  const history = db.prepare('SELECT h.*, u.name FROM history h LEFT JOIN users u ON u.id=h.user_id WHERE h.opportunity_id=? ORDER BY h.id DESC').all(row.id);
+  const campaign = Object.entries(json<Record<string, string>>(row.campaign, {})).map(([key, item]) => `<dt>${h(campaignLabels[key] || key)}</dt><dd>${h(item)}</dd>`).join('');
+  const answers = json<{ label: string; value: string }[]>(row.answers, []).map(item => `<dt>${h(item.label)}</dt><dd class="preserve">${h(item.value)}</dd>`).join('');
+  const history = await db.all('SELECT h.*, u.name FROM history h LEFT JOIN users u ON u.id=h.user_id WHERE h.opportunity_id=? ORDER BY h.id DESC', row.id);
   const origin = row.origin === '/' ? 'Landing page (/)' : row.origin === '/orcamento' ? 'Link direto do orçamento (/orcamento)' : 'Link direto da página (' + row.origin + ')';
   const editor = `<form class="panel fields sticky" method="post" action="/crm/oportunidades/${row.id}"><h2>Atendimento</h2>
   <input type="hidden" name="version" value="${h(form.version)}">
   <label>Etapa<select name="stage">${stageOptions(form.stage)}</select></label>
-  ${user.role === 'admin' ? `<label>Responsável<select name="owner"><option value="">Sem responsável</option>${ownerOptions(form.owner)}</select></label>` : `<p class="muted">Responsável: ${h(row.owner || user.name)}</p>`}
+  ${user.role === 'admin' ? `<label>Responsável<select name="owner"><option value="">Sem responsável</option>${ownerOptions(ownerList, form.owner)}</select></label>` : `<p class="muted">Responsável: ${h(row.owner || user.name)}</p>`}
   <div class="field-pair"><label>Data do evento<input type="date" name="event_date" value="${h(form.event_date)}"></label>
   <label>Próximo retorno<input type="date" name="follow_up" value="${h(form.follow_up)}"></label></div>
   <label>Valor da proposta (R$)<input name="proposal" inputmode="decimal" maxlength="12" value="${h(form.proposal)}" placeholder="1200,50"></label>
@@ -303,7 +330,7 @@ export function agenda(user: User, rows: Lead[]) {
     <span class="agenda-owner"><span class="avatar xs" aria-hidden="true">${h(initials(row.owner || '–'))}</span>${h(row.owner || 'Sem responsável')}</span></a></li>`).join('')}</ul></section>`).join('') : '<p class="panel empty">Nenhum evento confirmado.</p>'}</section>`, user);
 }
 
-const absolute = (path: string, host?: string) => (config.publicUrl?.origin || 'http://' + (host || config.host + ':' + config.port)) + path;
+const absolute = (path: string, origin?: string) => (config.publicUrl?.origin || origin || 'http://' + config.host + ':' + config.port) + path;
 
 export function pages(user: User, forms: CaptureForm[], host?: string) {
   return layout('Páginas de captura', `<section class="crm-page"><div class="page-head"><div><p class="kicker">Captação</p><h1>Páginas de captura</h1>
@@ -329,7 +356,8 @@ function questionEditor(question: Partial<Question> & { order?: number }, index:
     ${isNew ? '' : `<label class="check danger"><input type="checkbox" name="${key('remove')}" value="1"> Remover pergunta</label>`}</div></fieldset>`;
 }
 
-export function pageEditor(user: User, form: CaptureForm | undefined, values?: Fields, error?: FieldIssue, host?: string, saved = false) {
+export async function pageEditor(user: User, form: CaptureForm | undefined, values?: Fields, error?: FieldIssue, host?: string, saved = false) {
+  const pageLinks = form ? await listLinks(form.id) : [];
   const current = form?.config ?? (defaultFormConfig as unknown as CaptureForm['config']);
   const v = (key: string, fallback: unknown) => values ? values[key] : fallback;
   const flag = (key: string, fallback: unknown) => checked(values ? values[key] === '1' : fallback);
@@ -378,7 +406,7 @@ export function pageEditor(user: User, form: CaptureForm | undefined, values?: F
     <div class="save-bar"><button class="button button-pink button-lg">${form ? 'Salvar alterações' : 'Criar página'}</button></div>
   </form>
   ${form ? `<aside class="stack"><section class="panel" id="links"><h2>${icon('qr')} Links e QR Codes</h2><p class="muted">Crie um link para cada canal. Cada um registra suas UTMs e gera um QR Code para os cartões.</p>
-    ${linkRows(listLinks(form.id), host)}<a class="button button-pink small" href="/crm/links/novo?target=${form.id}">${icon('plus')} Criar link para esta página</a></section></aside>` : ''}</div></section>`, user);
+    ${linkRows(pageLinks, host)}<a class="button button-pink small" href="/crm/links/novo?target=${form.id}">${icon('plus')} Criar link para esta página</a></section></aside>` : ''}</div></section>`, user);
 }
 
 const shortUrl = (link: TrackedLink, host?: string) => absolute('/r/' + link.code, host);
@@ -389,12 +417,11 @@ function linkRows(links: TrackedLink[], host?: string) {
     <div class="card-actions"><a class="button button-ghost small" href="/crm/links/${link.id}">${icon('qr')} QR e detalhes</a></div></li>`).join('')}</ul>`;
 }
 
-const targetOptions = (current: unknown) => `<option value="landing"${current === 'landing' ? ' selected' : ''}>Landing page (/)</option>` +
-  formOptions().map(row => option(row.id, 'Página: ' + row.name, current)).join('');
+const targetOptions = (list: Named[], current: unknown) => `<option value="landing"${current === 'landing' ? ' selected' : ''}>Landing page (/)</option>` +
+  list.map(row => option(row.id, 'Página: ' + row.name, current)).join('');
 
-export function linksPage(user: User, host?: string) {
-  const links = listLinks();
-  const report = sourceReport();
+export async function linksPage(user: User, host?: string) {
+  const [links, report] = await Promise.all([listLinks(), sourceReport()]);
   return layout('Links e UTMs', `<section class="crm-page"><div class="page-head"><div><p class="kicker">Rastreamento</p><h1>Links e UTMs</h1>
     <p class="muted">Use um link diferente em cada canal: Instagram, cartões, WhatsApp, anúncios. Cada lead chega ao CRM marcado com a origem certa.</p></div>
     <a class="button button-pink" href="/crm/links/novo">${icon('plus')} Novo link</a></div>
@@ -403,7 +430,8 @@ export function linksPage(user: User, host?: string) {
   <p class="muted small-note">Conta também os leads que chegaram por UTMs criadas fora do CRM.</p></section></div></section>`, user);
 }
 
-export function linkEditor(user: User, link: TrackedLink | undefined, values?: Fields, error?: FieldIssue, host?: string, saved = false) {
+export async function linkEditor(user: User, link: TrackedLink | undefined, values?: Fields, error?: FieldIssue, host?: string, saved = false) {
+  const formList = await formOptions();
   const v = (key: keyof TrackedLink | 'target', fallback: unknown) => values ? values[key] : fallback;
   const channel = v('channel', link?.channel ?? 'instagram_bio');
   return layout(link ? 'Link rastreado' : 'Novo link', `<section class="crm-page"><a class="back" href="/crm/links">← Links e UTMs</a>
@@ -411,7 +439,7 @@ export function linkEditor(user: User, link: TrackedLink | undefined, values?: F
   ${saved ? '<p class="notice" role="status">Link salvo.</p>' : ''}${error ? `<p class="alert" role="alert">${h(error.message)}</p>` : ''}
   <div class="editor-grid"><form class="panel fields" method="post" action="${link ? '/crm/links/' + link.id : '/crm/links/novo'}"><h2>Configuração</h2>
     <label>Nome do link<input name="name" required maxlength="80" placeholder="Ex.: Cartão de visita da Dulce" value="${h(v('name', link?.name))}"${invalid(error, 'name')}>${fieldError(error, 'name')}</label>
-    <label>Destino<select name="target"${invalid(error, 'target')}>${targetOptions(String(v('target', link ? (link.form_id ?? 'landing') : 'landing')))}</select>${fieldError(error, 'target')}</label>
+    <label>Destino<select name="target"${invalid(error, 'target')}>${targetOptions(formList, String(v('target', link ? (link.form_id ?? 'landing') : 'landing')))}</select>${fieldError(error, 'target')}</label>
     <label>Canal<select name="channel">${Object.entries(channels).map(([key, item]) => option(key, item.label, channel)).join('')}</select>${fieldError(error, 'channel')}</label>
     <div class="field-pair"><label>Fonte (utm_source) <span class="optional">só para “Outro”</span><input name="utm_source" maxlength="60" value="${h(v('utm_source', link?.channel === 'outro' ? link.utm_source : ''))}"${invalid(error, 'utm_source')}>${fieldError(error, 'utm_source')}</label>
     <label>Mídia (utm_medium) <span class="optional">só para “Outro”</span><input name="utm_medium" maxlength="60" value="${h(v('utm_medium', link?.channel === 'outro' ? link.utm_medium : ''))}"${invalid(error, 'utm_medium')}>${fieldError(error, 'utm_medium')}</label></div>
