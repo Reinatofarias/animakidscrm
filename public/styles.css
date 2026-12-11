@@ -930,3 +930,4 @@ a.cal-num:hover { background: #F2F4F7; }
 .crm .target-panel:not(:target):not(.open) { display: none; }
 .crm dl.category-list { display: grid; grid-template-columns: 1fr auto; }
 .crm dl.category-list dd { margin: 0; }
+.crm .check.is-hidden, .crm .is-hidden { display: none !important; }
