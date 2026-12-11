@@ -48,7 +48,19 @@ export const getFormBySlug = async (slug: string) => parse(await db.get('SELECT 
 export const listForms = async () => (await db.all(`SELECT f.*, (SELECT count(*) FROM opportunities o WHERE o.form_id=f.id) AS leads
   FROM forms f ORDER BY f.slug<>'${defaultSlug}', f.created_at DESC`)).map(row => parse(row)!);
 export const formOptions = () => db.all('SELECT id,name FROM forms ORDER BY name');
-export const pagePath = (slug: string) => slug === defaultSlug ? '/orcamento' : '/p/' + slug;
+export const pagePath = (slug: string) => '/' + slug;
+/** Endereços que não podem virar página nem link, porque o site já usa. */
+export const reservedSlugs = new Set(['crm', 'r', 'p', 'media', 'fonts', 'icons', 'api', 'admin', 'app', 'entrar', 'sair', 'login', 'static', 'assets']);
+export const toSlug = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+export const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** Páginas e links dividem o mesmo espaço de endereços (animakidsfesta.com.br/<endereço>). */
+export async function slugTaken(slug: string, except: { form?: number; link?: number } = {}) {
+  if (reservedSlugs.has(slug)) return true;
+  const form = await db.get('SELECT id FROM forms WHERE slug=?', slug);
+  if (form && Number(form.id) !== except.form) return true;
+  const link = await db.get('SELECT id FROM links WHERE slug=?', slug);
+  return Boolean(link && Number(link.id) !== except.link);
+}
 
 const lines = (value = '') => [...new Set(value.split(/\r?\n/).map(line => line.trim()).filter(Boolean))];
 const text = (fields: Record<string, string>, key: string, label: string, min: number, max: number) => {
@@ -62,13 +74,13 @@ const text = (fields: Record<string, string>, key: string, label: string, min: n
 /** Lê os campos do editor de páginas do CRM e devolve uma configuração validada. */
 export async function formFromFields(fields: Record<string, string>, current?: CaptureForm) {
   const isDefault = current?.slug === defaultSlug;
-  const slug = isDefault ? defaultSlug : (fields.slug || '').trim().toLowerCase();
-  if (!isDefault && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+  const typed = (fields.slug || '').trim().toLowerCase();
+  const slug = isDefault ? defaultSlug : typed || toSlug(fields.name || '');
+  if (!isDefault && !slugPattern.test(slug)) {
     throw new FormError('Use no endereço apenas letras minúsculas sem acento, números e hífens. Exemplo: festa-escola.', 'slug');
   }
   if (slug.length > 60) throw new FormError('Use até 60 caracteres no endereço.', 'slug');
-  const conflict = await db.get('SELECT id FROM forms WHERE slug=?', slug);
-  if (conflict && Number(conflict.id) !== current?.id) throw new FormError('Já existe uma página com esse endereço.', 'slug');
+  if (await slugTaken(slug, { form: current?.id })) throw new FormError('Esse endereço já está em uso. Escolha outro.', 'slug');
   const theme = fields.theme as Theme;
   if (!Object.hasOwn(themes, theme)) throw new FormError('Escolha uma cor para a página.', 'theme');
   const typeOptions = lines(fields.type_options);

@@ -120,7 +120,7 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.doesNotMatch(board, /Ariquemes/);
   assert.match(await text('/crm?view=lista&q=999990123', admin), /Ariquemes/);
   const lead = await text(leadPath, admin);
-  for (const expected of ['Ana Teste', 'Porto Velho', '17/04/2027', 'Aniversário infantil', 'Festa no salão', '5569999990123', '(69) 99999-0123', 'Landing page (/)', 'instagram', 'ferias', 'cartao']) {
+  for (const expected of ['Ana Teste', 'Porto Velho', '17/04/2027', 'Aniversário infantil', 'Festa no salão', '5569999990123', '(69) 99999-0123', 'Site (página inicial)', 'instagram', 'ferias', 'cartao']) {
     assert.ok(lead.includes(expected), 'Campo ausente: ' + expected);
   }
   const attendantId = Number((await one("SELECT id FROM users WHERE role='attendant'")).id);
@@ -160,7 +160,11 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   const created = await post('/crm/paginas/nova', builder, admin);
   assert.equal(created.status, 303);
   const pageId = created.headers.get('location').match(/\/crm\/paginas\/(\d+)/)[1];
-  const custom = await text('/p/cartao');
+  assert.equal((await post('/crm/paginas/nova', { ...builder, slug: 'crm' }, admin)).status, 422);
+  const custom = await text('/cartao');
+  const legacy = await request('/p/cartao?utm_source=x');
+  assert.equal(legacy.status, 301);
+  assert.equal(legacy.headers.get('location'), '/cartao?utm_source=x');
   assert.match(custom, /Quantas crianças\?/);
   assert.match(custom, /Quero meu orçamento/);
   assert.doesNotMatch(custom, /name="date"/);
@@ -176,19 +180,27 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   const jump = await request('/r/' + code);
   assert.equal(jump.status, 302);
   const target = jump.headers.get('location');
-  assert.match(target, /^\/p\/cartao\?l=/);
+  assert.match(target, /^\/cartao\?l=/);
+  assert.match(linkPage, /cartao-cartao/);
+  const friendly = await request('/cartao-cartao');
+  assert.equal(friendly.status, 302);
+  assert.equal(friendly.headers.get('location'), target);
+  const second = await post('/crm/links/novo', { target: pageId, channel: 'cartao' }, admin);
+  assert.equal(second.status, 303);
+  assert.match(await text(second.headers.get('location').split('?')[0], admin), /cartao-cartao-2/);
+  assert.equal((await post('/crm/links/novo', { target: pageId, channel: 'outro' }, admin)).status, 422);
   assert.match(target, /utm_source=cartao&utm_medium=qrcode&utm_campaign=cartoes_2027/);
   const customValues = { ...hidden(await text(target)), name: 'Bia Cartão', phone: '69 99111-2222', city: 'Rolim de Moura', type: 'Aniversário' };
-  const missing = await post('/p/cartao', customValues);
+  const missing = await post('/cartao', customValues);
   assert.equal(missing.status, 422);
   assert.match(await missing.text(), /Responda “Quantas crianças\?”/);
   const questionId = custom.match(/name="(qa_[a-f0-9]{8})"/)[1];
-  const doneCustom = await post('/p/cartao', { ...customValues, [questionId]: '16 a 30' });
+  const doneCustom = await post('/cartao', { ...customValues, [questionId]: '16 a 30' });
   assert.equal(doneCustom.status, 200);
   assert.match(await doneCustom.text(), /Obrigado! Falamos com você pelo WhatsApp\./);
   const row = await one("SELECT o.*, l.code FROM opportunities o JOIN links l ON l.id=o.link_id WHERE contact_name='Bia Cartão'");
   assert.equal(row.code, code);
-  assert.equal(row.origin, '/p/cartao');
+  assert.equal(row.origin, '/cartao');
   assert.match(JSON.stringify(row.answers), /16 a 30/);
   assert.equal(row.campaign.utm_campaign, 'cartoes_2027');
   const customLead = await text('/crm/oportunidades/' + row.id, admin);
@@ -197,7 +209,8 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.match(await text('/crm?view=lista&form=' + pageId, admin), /Bia Cartão/);
   const pause = { ...builder, ...hidden(await text('/crm/paginas/' + pageId, admin)), active: '' };
   assert.equal((await post('/crm/paginas/' + pageId, pause, admin)).status, 303);
-  assert.equal((await request('/p/cartao')).status, 404);
+  assert.equal((await request('/cartao')).status, 404);
+  assert.equal((await request('/nao-existe')).status, 404);
 
   // Equipe e primeiro acesso
   assert.equal((await request('/crm/configurar')).status, 404);
