@@ -63,11 +63,12 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.match(home, /Anima Kids Festa/);
   assert.match(home, /name="viewport"/);
   assert.match(home, /mascote-carretinha-640\.webp/);
+  assert.match(home, /A diversão vai/);
   const cta = home.match(/href="(\/orcamento\?[^"]+)"/)[1].replaceAll('&amp;', '&');
   const capture = await text(cta);
   const fields = {
     ...hidden(capture), name: 'Ana Teste', phone: '(69) 99999-0123', city: 'Porto Velho',
-    date: '2027-04-17', type: 'Festa infantil', notes: 'Festa no salão.'
+    date: '2027-04-17', type: 'Aniversário infantil', notes: 'Festa no salão.'
   };
   assert.ok(fields.request_id);
   const invalid = await post('/orcamento', { ...fields, phone: '123' });
@@ -111,7 +112,7 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.doesNotMatch(board, /Ariquemes/);
   assert.match(await text('/crm?view=lista&q=999990123', admin), /Ariquemes/);
   const lead = await text(leadPath, admin);
-  for (const expected of ['Ana Teste', 'Porto Velho', '17/04/2027', 'Festa infantil', 'Festa no salão', '5569999990123', '(69) 99999-0123', 'Landing page (/)', 'instagram', 'ferias', 'cartao']) {
+  for (const expected of ['Ana Teste', 'Porto Velho', '17/04/2027', 'Aniversário infantil', 'Festa no salão', '5569999990123', '(69) 99999-0123', 'Landing page (/)', 'instagram', 'ferias', 'cartao']) {
     assert.ok(lead.includes(expected), 'Campo ausente: ' + expected);
   }
   const attendantId = db.prepare("SELECT id FROM users WHERE role='attendant'").get().id;
@@ -138,6 +139,58 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.equal((await post(otherPath, lost, admin)).status, 303);
   assert.match(await text(otherPath, admin), /Cliente mudou a data/);
   assert.equal((await post(otherPath, lost, attendant)).status, 403);
+
+  // Páginas de captura personalizadas, links rastreados e QR Code
+  assert.equal((await request('/crm/paginas', { headers: { Cookie: attendant } })).status, 403);
+  assert.equal((await post('/crm/paginas/nova', { name: 'x' }, attendant)).status, 403);
+  const editor = await text('/crm/paginas/nova', admin);
+  const builder = { ...hidden(editor), name: 'Cartão de visita', slug: 'cartao', headline: 'Sua festa com a carretinha', intro: '', submit_label: 'Quero meu orçamento',
+    success_message: 'Obrigado! Falamos com você pelo WhatsApp.', theme: 'sky', active: '1', label_name: 'Seu nome', label_phone: 'Seu WhatsApp',
+    city_enabled: '1', city_required: '1', city_label: 'Cidade', date_label: 'Data', type_label: 'Tipo', type_options: 'Aniversário\nOutro', notes_label: 'Obs',
+    q0_label: 'Quantas crianças?', q0_type: 'radio', q0_options: 'Até 15\n16 a 30', q0_required: '1', q0_order: '1' };
+  assert.equal((await post('/crm/paginas/nova', { ...builder, slug: 'Cartão!' }, admin)).status, 422);
+  const created = await post('/crm/paginas/nova', builder, admin);
+  assert.equal(created.status, 303);
+  const pageId = created.headers.get('location').match(/\/crm\/paginas\/(\d+)/)[1];
+  const custom = await text('/p/cartao');
+  assert.match(custom, /Quantas crianças\?/);
+  assert.match(custom, /Quero meu orçamento/);
+  assert.doesNotMatch(custom, /name="date"/);
+  const link = await post('/crm/links/novo', { name: 'Cartões 2027', target: pageId, channel: 'cartao', utm_campaign: 'Cartões 2027' }, admin);
+  assert.equal(link.status, 303);
+  const linkPath = link.headers.get('location').split('?')[0];
+  const linkPage = await text(linkPath, admin);
+  const code = linkPage.match(/\/r\/([a-z0-9]{6})/)[1];
+  const svg = await request(linkPath + '/qrcode.svg', { headers: { Cookie: admin } });
+  assert.equal(svg.headers.get('content-type'), 'image/svg+xml');
+  assert.match(await svg.text(), /<svg/);
+  assert.equal((await request(linkPath + '/qrcode.png')).status, 303);
+  const jump = await request('/r/' + code);
+  assert.equal(jump.status, 302);
+  const target = jump.headers.get('location');
+  assert.match(target, /^\/p\/cartao\?l=/);
+  assert.match(target, /utm_source=cartao&utm_medium=qrcode&utm_campaign=cartoes_2027/);
+  const customValues = { ...hidden(await text(target)), name: 'Bia Cartão', phone: '69 99111-2222', city: 'Rolim de Moura', type: 'Aniversário' };
+  const missing = await post('/p/cartao', customValues);
+  assert.equal(missing.status, 422);
+  assert.match(await missing.text(), /Responda “Quantas crianças\?”/);
+  const questionId = custom.match(/name="(qa_[a-f0-9]{8})"/)[1];
+  const doneCustom = await post('/p/cartao', { ...customValues, [questionId]: '16 a 30' });
+  assert.equal(doneCustom.status, 200);
+  assert.match(await doneCustom.text(), /Obrigado! Falamos com você pelo WhatsApp\./);
+  const row = db.prepare("SELECT o.*, l.code FROM opportunities o JOIN links l ON l.id=o.link_id WHERE contact_name='Bia Cartão'").get();
+  assert.equal(row.code, code);
+  assert.equal(row.origin, '/p/cartao');
+  assert.match(row.answers, /16 a 30/);
+  assert.equal(JSON.parse(row.campaign).utm_campaign, 'cartoes_2027');
+  const customLead = await text('/crm/oportunidades/' + row.id, admin);
+  for (const expected of ['Quantas crianças?', '16 a 30', 'Cartões 2027', 'Cartão de visita']) assert.ok(customLead.includes(expected), 'Ficha sem ' + expected);
+  assert.match(await text('/crm/links', admin), /Cartões 2027/);
+  assert.match(await text('/crm?view=lista&form=' + pageId, admin), /Bia Cartão/);
+  const pause = { ...builder, ...hidden(await text('/crm/paginas/' + pageId, admin)), active: '' };
+  assert.equal((await post('/crm/paginas/' + pageId, pause, admin)).status, 303);
+  assert.equal((await request('/p/cartao')).status, 404);
+
   assert.equal((await post('/crm/sair', {}, admin)).status, 303);
   assert.equal((await request('/crm', { headers: { Cookie: admin } })).status, 303);
 });

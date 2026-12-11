@@ -2,11 +2,19 @@
   "name": "animakit",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18.0" },
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.ts",
     "db:migrate": "node --env-file-if-exists=.env src/db.ts",
     "user:create": "node --env-file-if-exists=.env src/users.ts",
     "test": "node --test tests/flow.test.mjs"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6"
   }
 }
