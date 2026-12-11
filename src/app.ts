@@ -201,7 +201,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   }
 
   // Na Vercel os arquivos de public/ são servidos pela CDN. Este trecho atende o servidor local.
-  if (method === 'GET' && (path === '/styles.css' || path === '/compartilhar.svg' || path === '/manifest.webmanifest' || path === '/crm.js' || path === '/sw.js' || /^\/icons\/[\w.-]+\.png$/.test(path) || /^\/media\/[\w.-]+\.(?:svg|webp|avif|png|jpe?g|mp4)$/.test(path) || /^\/fonts\/[\w-]+\.woff2$/.test(path))) {
+  if (method === 'GET' && (path === '/styles.css' || path === '/compartilhar.svg' || path === '/manifest.webmanifest' || path === '/crm.js' || path === '/sw.js' || path === '/site.js' || /^\/icons\/[\w.-]+\.png$/.test(path) || /^\/media\/[\w.-]+\.(?:svg|webp|avif|png|jpe?g|mp4)$/.test(path) || /^\/fonts\/[\w-]+\.woff2$/.test(path))) {
     try {
       const result = await readFile(new URL('../public' + path, import.meta.url));
       res.setHeader('Cache-Control', 'public, max-age=3600');

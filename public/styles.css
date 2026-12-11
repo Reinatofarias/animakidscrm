@@ -783,3 +783,28 @@ a.cal-num:hover { background: #F2F4F7; }
   .clip.tall { aspect-ratio: 4 / 5; }
 }
 @media (prefers-reduced-motion: reduce) { .clip video { animation: none; } }
+
+/* ---------- Vídeos: hero, em ação e apresentação ---------- */
+.hero-video { display: block; background: #1B1F4B; }
+.hero-mascot { position: absolute; left: -6%; bottom: -4%; width: 34%; height: auto; filter: drop-shadow(0 8px 14px rgb(14 22 80 / .35)); animation: float 5s ease-in-out infinite; }
+.action { background: var(--navy, #1B1F4B); }
+.action .title-outline, .action .kicker { color: #fff; }
+.action .lead.dark { color: rgb(255 255 255 / .8); }
+.reels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; margin-top: 2rem; }
+.reels.wide-row { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 1.25rem; }
+.clip.reel { aspect-ratio: 9 / 16; }
+.reels .clip { border-color: rgb(255 255 255 / .9); }
+.action .center-actions { margin-top: 2rem; }
+.presentation { margin: 1.5rem 0 0; max-width: 20rem; }
+.presentation video { display: block; width: 100%; aspect-ratio: 9 / 16; border-radius: 1.25rem; background: #1B1F4B; border: 4px solid #fff; box-shadow: 0 .6rem 0 rgb(0 0 0 / .08); }
+.presentation figcaption { display: flex; align-items: center; gap: .4rem; margin-top: .6rem; font-weight: 600; }
+.presentation.mobile-only { display: none; margin: 1.5rem auto 0; }
+@media (max-width: 720px) {
+  .reels { grid-template-columns: repeat(3, 72%); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: .5rem; }
+  .reels .clip { scroll-snap-align: center; }
+  .reels.wide-row { grid-template-columns: 1fr; overflow: visible; }
+}
+@media (max-width: 51.99rem) {
+  .presentation.desktop-only { display: none; }
+  .presentation.mobile-only { display: block; }
+}

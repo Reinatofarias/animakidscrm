@@ -104,7 +104,10 @@ const appHead = `<link rel="manifest" href="/manifest.webmanifest"><link rel="ap
 /** Muda a cada deploy, para o navegador baixar o CSS novo em vez de usar o guardado. */
 const assetVersion = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || String(Date.now())).slice(0, 12);
 
-const analytics = process.env.VERCEL ? '<script defer src="/_vercel/insights/script.js"></script>' : '';
+const analytics = (process.env.VERCEL ? '<script defer src="/_vercel/insights/script.js"></script>' : '') + `<script defer src="/site.js?v=${assetVersion}"></script>`;
+/** Vídeo mudo em loop que só toca quando aparece na tela (site.js). Sem JavaScript, mostra a capa. */
+const clip = (name: string, label: string, cls = '') =>
+  `<video class="${cls}" src="/media/${name}.mp4" poster="/media/${name}.webp" muted loop playsinline preload="none" data-auto aria-label="${h(label)}"></video>`;
 
 export function layout(title: string, body: string, user?: User, page: 'home' | 'public' | 'crm' | 'auth' = user ? 'crm' : 'public', quoteLink = '/orcamento', theme = 'pink') {
   const image = config.publicUrl ? new URL(brand.shareImage, config.publicUrl).href : brand.shareImage;
@@ -167,7 +170,7 @@ export function landing(params: URLSearchParams) {
       <ul class="hero-points"><li>${icon('check')} Leva menos de 1 minuto</li><li>${icon('check')} Atendimento pelo WhatsApp</li></ul>
     </div>
     <div class="hero-art"><span class="balloon b1" aria-hidden="true"></span><span class="balloon b2" aria-hidden="true"></span><span class="balloon b3" aria-hidden="true"></span>
-      <div class="hero-disc">${brand.hero ? `<img class="hero-photo" src="${h(brand.hero)}" alt="Carretinha da Anima Kids Festa em uma festa" fetchpriority="high">` : `<img class="hero-emblem" src="${h(brand.mascot)}" alt="Mascote hamster da Anima Kids Festa acenando na frente da carretinha parque" width="640" height="640" fetchpriority="high">`}</div>
+      <div class="hero-disc">${clip('hero-carretinha-noite-vertical', 'A carretinha da Anima Kids Festa iluminada à noite', 'hero-photo hero-video')}<img class="hero-mascot" src="${h(brand.mascot)}" alt="Mascote da Anima Kids Festa" width="640" height="640"></div>
       <p class="bubble">Pensou em diversão?</p>
     </div></div><div class="scallop" aria-hidden="true"></div></section>
   <div class="ticker" aria-hidden="true"><div>${Array(2).fill('<span>Playground de 9 metros</span><span>✦</span><span>Vai até o local da festa</span><span>✦</span><span>Aniversários e eventos</span><span>✦</span><span>Rolim de Moura</span><span>✦</span>').join('')}</div></div>
@@ -176,9 +179,23 @@ export function landing(params: URLSearchParams) {
     <p class="lead dark">A carretinha da Anima Kids Festa leva um playground completo até a sua festa. As crianças brincam juntas e o evento ganha uma atração que ninguém esquece.</p></div>
     <ul class="benefits">${benefits.map(([name, color, title, text]) => `<li class="benefit tone-${color}"><span class="benefit-icon">${icon(name)}</span><h3>${title}</h3><p>${text}</p></li>`).join('')}</ul>
     <div class="showcase">
-      <figure class="clip wide"><video src="/media/hero-carretinha-noite-paisagem.mp4" poster="/media/hero-carretinha-noite-paisagem.webp" autoplay muted loop playsinline preload="metadata" aria-label="A carretinha à noite, com as luzes de LED trocando de cor"></video><figcaption>À noite, com luzes de LED</figcaption></figure>
-      <figure class="clip tall"><video src="/media/prova-carretinha-dia-vertical.mp4" poster="/media/prova-carretinha-dia-vertical.webp" autoplay muted loop playsinline preload="metadata" aria-label="A carretinha montada durante o dia"></video><figcaption>Montada no local da festa</figcaption></figure>
+      <figure class="clip wide">${clip('hero-carretinha-noite-paisagem', 'A carretinha à noite, com as luzes de LED trocando de cor')}<figcaption>À noite, com luzes de LED</figcaption></figure>
+      <figure class="clip tall">${clip('prova-carretinha-dia-vertical', 'A carretinha montada durante o dia')}<figcaption>Montada no local da festa</figcaption></figure>
     </div>
+  </div></section>
+  <section class="section action" id="em-acao"><div class="wrap">
+    <div class="section-head center"><p class="kicker">Festas de verdade</p><h2 class="title-outline">Veja a carretinha em ação</h2>
+    <p class="lead dark">Cenas reais de festas atendidas pela Anima Kids Festa.</p></div>
+    <div class="reels">
+      <figure class="clip reel">${clip('prova-luzes-noite-vertical', 'Luzes de LED da carretinha à noite')}<figcaption>Luzes que encantam</figcaption></figure>
+      <figure class="clip reel">${clip('prova-bolinhas-noite-vertical', 'Crianças na piscina de bolinhas')}<figcaption>Piscina de bolinhas</figcaption></figure>
+      <figure class="clip reel">${clip('prova-brincando-dia-vertical', 'Crianças brincando no escorregador e nas bolinhas')}<figcaption>Diversão de dia</figcaption></figure>
+    </div>
+    <div class="reels wide-row">
+      <figure class="clip wide">${clip('prova-familias-paisagem', 'Famílias em volta da carretinha em um evento')}<figcaption>A festa em volta da carretinha</figcaption></figure>
+      <figure class="clip wide">${clip('prova-escorregador-noite-paisagem', 'Crianças no escorregador à noite')}<figcaption>Escorregador à noite</figcaption></figure>
+    </div>
+    <div class="center-actions">${cta()}</div>
   </div></section>
   ${gallery || testimonials ? `<section class="section"><div class="wrap"><div class="section-head"><p class="kicker">Festas de verdade</p><h2 class="title-outline">A Anima Kids Festa nos eventos</h2></div><div class="gallery">${gallery}${testimonials}</div></div></section>` : ''}
   <section class="section sky" id="como-funciona"><div class="clouds" aria-hidden="true"></div><div class="wrap">
@@ -222,6 +239,8 @@ function questionInput(question: Question, values: Values, error?: FieldIssue) {
   return `<div class="field"><label for="${key}">${label}</label>${help}${control}${fieldError(error, key)}</div>`;
 }
 
+const presentation = (cls: string) => `<figure class="presentation ${cls}"><video src="/media/apresentacao-vertical.mp4" poster="/media/apresentacao-vertical.webp" controls playsinline preload="none" aria-label="Vídeo de apresentação da carretinha"></video><figcaption>${icon('star')} Veja como é a carretinha (39 s)</figcaption></figure>`;
+
 export function quote(form: CaptureForm, values: Values, error?: FieldIssue) {
   const { config: setup } = form;
   const path = pagePath(form.slug);
@@ -235,6 +254,7 @@ export function quote(form: CaptureForm, values: Values, error?: FieldIssue) {
       <h1 class="display">${h(form.headline)}</h1>
       ${form.intro ? `<p class="lead">${h(form.intro)}</p>` : ''}
       <ol class="next-steps" aria-label="O que acontece depois do envio"><li class="tone-pink"><span>1</span>Você envia os dados da festa</li><li class="tone-orange"><span>2</span>A equipe consulta a disponibilidade</li><li class="tone-green"><span>3</span>Você recebe a proposta pelo WhatsApp</li></ol>
+      ${form.slug === 'whatsapp' ? '' : presentation('desktop-only')}
     </div>
     <div class="form-wrap"><img class="peek" src="/media/mascote-hamster-640.webp" alt="" width="447" height="603">
     <form class="form-card" action="${h(path)}" method="post" novalidate>${hidden}<div class="rainbow" aria-hidden="true"></div><div class="form-body">
@@ -251,7 +271,7 @@ export function quote(form: CaptureForm, values: Values, error?: FieldIssue) {
       ${form.slug === 'whatsapp' ? '' : `<label class="check consent"><input type="checkbox" name="image_consent" value="1"${checked(values.image_consent === '1')}> <span>Autorizo a Anima Kids Festa a publicar fotos e vídeos da festa em que as crianças apareçam. <span class="optional">(opcional, pode ser retirado a qualquer momento)</span></span></label>`}
       <p class="privacy" id="privacy-note">${icon('lock')}<span>Usamos seus dados só para responder a este pedido. Não informe nomes ou dados de crianças. <a href="/privacidade">Política de privacidade</a>.</span></p>
       <button class="button button-pink button-lg button-block" type="submit">${h(form.submit_label)} ${icon('send')}</button>
-    </div></form></div></div></section>`, undefined, 'public', path, form.theme);
+    </div></form></div>${form.slug === 'whatsapp' ? '' : presentation('mobile-only')}</div></section>`, undefined, 'public', path, form.theme);
 }
 
 export function quoteStart(form: CaptureForm, params: URLSearchParams) {

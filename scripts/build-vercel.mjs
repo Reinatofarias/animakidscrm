@@ -40,7 +40,7 @@ await writeFile(new URL('config.json', out), JSON.stringify({
   routes: [
     { src: '/sw\\.js', headers: { 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' }, continue: true },
     { src: '/(fonts|media)/(.*)', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },
-    { src: '/(styles\\.css|crm\\.js)', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },
+    { src: '/(styles\\.css|crm\\.js|site\\.js)', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }, continue: true },
     { handle: 'filesystem' },
     { src: '/(.*)', dest: '/index' }
   ]
