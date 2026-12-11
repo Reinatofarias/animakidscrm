@@ -86,13 +86,16 @@ const sectionOf: Record<string, string> = {
 const appHead = `<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Anima CRM"><meta name="apple-mobile-web-app-status-bar-style" content="default">`;
 
+/** Muda a cada deploy, para o navegador baixar o CSS novo em vez de usar o guardado. */
+const assetVersion = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || String(Date.now())).slice(0, 12);
+
 export function layout(title: string, body: string, user?: User, page: 'home' | 'public' | 'crm' | 'auth' = user ? 'crm' : 'public', quoteLink = '/orcamento', theme = 'pink') {
   const image = config.publicUrl ? new URL(brand.shareImage, config.publicUrl).href : brand.shareImage;
   const app = page === 'crm' || page === 'auth';
   const head = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${h(title)} | ${app ? 'Anima CRM' : 'Anima Kids Festa'}</title>
   <meta name="theme-color" content="${app ? '#FFFFFF' : '#EC035B'}">${app ? '' : '<link rel="preload" href="/fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>'}<link rel="preload" href="/fonts/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
   ${page === 'home' ? `<meta name="description" content="${h(brand.description)}"><meta property="og:title" content="${h(brand.title)}"><meta property="og:description" content="${h(brand.description)}"><meta property="og:image" content="${h(image)}"><meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">` : ''}
-  ${app ? appHead : ''}<link rel="icon" href="${h(brand.logo)}"><link rel="stylesheet" href="/styles.css"></head>`;
+  ${app ? appHead : ''}<link rel="icon" href="${h(brand.logo)}"><link rel="stylesheet" href="/styles.css?v=${assetVersion}"></head>`;
   if (page === 'auth') {
     return `${head}<body class="crm auth"><main id="conteudo" class="auth-main"><div class="auth-brand"><img src="${h(brand.logo)}" alt="" width="56" height="56"><div><strong>Anima Kids Festa</strong><span>Gestão comercial</span></div></div>${body}
     <p class="auth-foot"><a href="/">Ir para o site</a></p></main></body></html>`;
