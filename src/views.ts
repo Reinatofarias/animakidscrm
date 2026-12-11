@@ -175,6 +175,10 @@ export function landing(params: URLSearchParams) {
     <div class="section-head"><p class="kicker">A carretinha parque</p><h2 class="title-outline">Um parque de diversões sobre rodas</h2>
     <p class="lead dark">A carretinha da Anima Kids Festa leva um playground completo até a sua festa. As crianças brincam juntas e o evento ganha uma atração que ninguém esquece.</p></div>
     <ul class="benefits">${benefits.map(([name, color, title, text]) => `<li class="benefit tone-${color}"><span class="benefit-icon">${icon(name)}</span><h3>${title}</h3><p>${text}</p></li>`).join('')}</ul>
+    <div class="showcase">
+      <figure class="clip wide"><video src="/media/hero-carretinha-noite-paisagem.mp4" poster="/media/hero-carretinha-noite-paisagem.webp" autoplay muted loop playsinline preload="metadata" aria-label="A carretinha à noite, com as luzes de LED trocando de cor"></video><figcaption>À noite, com luzes de LED</figcaption></figure>
+      <figure class="clip tall"><video src="/media/prova-carretinha-dia-vertical.mp4" poster="/media/prova-carretinha-dia-vertical.webp" autoplay muted loop playsinline preload="metadata" aria-label="A carretinha montada durante o dia"></video><figcaption>Montada no local da festa</figcaption></figure>
+    </div>
   </div></section>
   ${gallery || testimonials ? `<section class="section"><div class="wrap"><div class="section-head"><p class="kicker">Festas de verdade</p><h2 class="title-outline">A Anima Kids Festa nos eventos</h2></div><div class="gallery">${gallery}${testimonials}</div></div></section>` : ''}
   <section class="section sky" id="como-funciona"><div class="clouds" aria-hidden="true"></div><div class="wrap">

@@ -769,3 +769,17 @@ a.cal-num:hover { background: #F2F4F7; }
 [hidden] { display: none !important; }
 .choice-row .check { gap: .45rem; }
 .pair { align-items: end; }
+
+/* ---------- Vídeos da carretinha ---------- */
+.showcase { display: grid; grid-template-columns: 2.2fr 1fr; gap: 1.25rem; margin-top: 2.5rem; align-items: stretch; }
+.clip { margin: 0; position: relative; border-radius: 1.5rem; overflow: hidden; background: #1B1F4B; box-shadow: 0 .6rem 0 rgb(0 0 0 / .08); border: 4px solid #fff; }
+.clip video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.clip.wide { aspect-ratio: 16 / 9; }
+.clip.tall { aspect-ratio: auto; }
+.clip.tall video { position: absolute; inset: 0; }
+.clip figcaption { position: absolute; left: .75rem; bottom: .75rem; padding: .3rem .8rem; border-radius: 999px; background: rgb(255 255 255 / .92); font-weight: 600; font-size: .85rem; color: #1B1F4B; }
+@media (max-width: 720px) {
+  .showcase { grid-template-columns: 1fr; }
+  .clip.tall { aspect-ratio: 4 / 5; }
+}
+@media (prefers-reduced-motion: reduce) { .clip video { animation: none; } }

@@ -53,7 +53,7 @@ function originOf(req: IncomingMessage) {
 const clientIp = (req: IncomingMessage) =>
   String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'desconhecido';
 
-const mime = { js: 'text/javascript; charset=utf-8', webmanifest: 'application/manifest+json', woff2: 'font/woff2', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+const mime = { js: 'text/javascript; charset=utf-8', webmanifest: 'application/manifest+json', woff2: 'font/woff2', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', avif: 'image/avif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', mp4: 'video/mp4' };
 
 const today = "(now() AT TIME ZONE 'America/Sao_Paulo')::date";
 
@@ -185,7 +185,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self' https://wa.me https://api.whatsapp.com; frame-ancestors 'none'; base-uri 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self' https://wa.me https://api.whatsapp.com; frame-ancestors 'none'; base-uri 'none'");
   // Em produção, o endereço *.vercel.app leva para o domínio oficial (PUBLIC_URL).
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
   if (config.publicUrl && process.env.VERCEL_ENV === 'production' && host.endsWith('.vercel.app') && host !== config.publicUrl.host && ['GET', 'HEAD'].includes(method || '')) {
@@ -201,7 +201,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   }
 
   // Na Vercel os arquivos de public/ são servidos pela CDN. Este trecho atende o servidor local.
-  if (method === 'GET' && (path === '/styles.css' || path === '/compartilhar.svg' || path === '/manifest.webmanifest' || path === '/crm.js' || path === '/sw.js' || /^\/icons\/[\w.-]+\.png$/.test(path) || /^\/media\/[\w.-]+\.(?:svg|webp|avif|png|jpe?g)$/.test(path) || /^\/fonts\/[\w-]+\.woff2$/.test(path))) {
+  if (method === 'GET' && (path === '/styles.css' || path === '/compartilhar.svg' || path === '/manifest.webmanifest' || path === '/crm.js' || path === '/sw.js' || /^\/icons\/[\w.-]+\.png$/.test(path) || /^\/media\/[\w.-]+\.(?:svg|webp|avif|png|jpe?g|mp4)$/.test(path) || /^\/fonts\/[\w-]+\.woff2$/.test(path))) {
     try {
       const result = await readFile(new URL('../public' + path, import.meta.url));
       res.setHeader('Cache-Control', 'public, max-age=3600');
