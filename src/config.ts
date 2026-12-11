@@ -1,5 +1,6 @@
 const env = process.env;
-const emblem = '/media/mascote-carretinha.png';
+const emblem = '/media/mascote-carretinha-640.webp';
+const emblemSmall = '/media/mascote-carretinha-128.webp';
 export const config = {
   host: env.HOST || '127.0.0.1',
   port: Number(env.PORT || 3000),
@@ -16,7 +17,7 @@ export const brand = {
   title: 'Leve a carretinha da Anima Kids Festa para a sua festa',
   description: 'Conte onde e quando será o evento para consultar a disponibilidade e solicitar um orçamento.',
   cta: 'Consultar disponibilidade e orçamento',
-  logo: asset(env.BRAND_LOGO || emblem),
+  logo: asset(env.BRAND_LOGO || emblemSmall),
   mascot: asset(env.BRAND_MASCOT || emblem),
   hero: asset(env.BRAND_HERO),
   shareImage: asset(env.BRAND_SHARE_IMAGE) || '/compartilhar.svg',
