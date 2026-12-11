@@ -93,7 +93,7 @@ const sectionOf: Record<string, string> = {
   'Funil': '/crm', 'Oportunidade': '/crm', 'Lista': '/crm?view=lista', 'Agenda': '/crm/agenda', 'Novo evento': '/crm/agenda', 'Relatórios': '/crm/relatorios', 'Financeiro': '/crm/financeiro', 'Clientes': '/crm/clientes', 'Cliente': '/crm/clientes', 'Novo cliente': '/crm/clientes', 'Páginas de captura': '/crm/paginas', 'Editar página': '/crm/paginas',
   'Nova página': '/crm/paginas', 'Links': '/crm/links', 'Link': '/crm/links', 'Novo link': '/crm/links', 'Equipe': '/crm/equipe', 'Modelo de proposta': '/crm/ajustes', 'Minha conta': '/crm/conta', 'Celular e avisos': '/crm/celular', 'Menu': '/crm/menu'
 };
-const tabItems: NavItem[] = [['/crm', 'Funil', 'kanban', false], ['/crm?view=lista', 'Lista', 'list', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/relatorios', 'Relatórios', 'trend', false], ['/crm/menu', 'Menu', 'menu', false]];
+const tabItems: NavItem[] = [['/crm', 'Funil', 'kanban', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/clientes', 'Clientes', 'heart', false], ['/crm/financeiro', 'Financeiro', 'wallet', false], ['/crm/menu', 'Menu', 'menu', false]];
 const navLink = ([href, label, name]: NavItem, cls: string, active: string) =>
   `<a class="${cls} ic-${name}" href="${href}"${href === active ? ' aria-current="page"' : ''}>${icon(name)}<span>${label}</span></a>`;
 const visibleGroups = (user: User) => navGroups.map(([group, items]) => [group, items.filter(item => !item[3] || user.role === 'admin')] as const).filter(([, items]) => items.length);
@@ -133,7 +133,7 @@ export function layout(title: string, body: string, user?: User, page: 'home' | 
       <div class="side-user"><span class="avatar" aria-hidden="true">${h(initials(user.name))}</span><span class="side-user-name">${h(user.name)}<small>${user.role === 'admin' ? 'Administrador' : 'Atendente'}</small></span>
       <form method="post" action="/crm/sair"><button class="icon-button" title="Sair" aria-label="Sair">${icon('logout')}</button></form></div></aside>
     <header class="topbar"><a class="side-brand" href="/crm"><img src="${h(brand.logo)}" alt="" width="32" height="32"><span><strong>Anima Kids</strong></span></a>
-      <div class="topbar-actions"><a class="icon-button" href="/crm/conta" title="Minha conta" aria-label="Minha conta">${icon('lock')}</a><form method="post" action="/crm/sair"><button class="icon-button" title="Sair" aria-label="Sair">${icon('logout')}</button></form></div></header>
+      <div class="topbar-actions"><form method="post" action="/crm/sair"><button class="icon-button" title="Sair" aria-label="Sair">${icon('logout')}</button></form></div></header>
     <main id="conteudo" class="crm-main">${body}</main>
     <nav class="tabbar" aria-label="Menu do CRM">${tabItems.map(item => navLink(item, 'tab', active)).join('')}</nav><script src="/crm.js?v=${assetVersion}" defer></script></body></html>`;
   }
@@ -327,18 +327,19 @@ const pageHead = (title: string, subtitle = '', actions = '', back?: [string, st
   `<header class="page-head">${back ? `<a class="back" href="${back[0]}">← ${back[1]}</a>` : ''}<div class="page-head-row"><div><h1>${title}</h1>${subtitle ? `<p class="muted">${subtitle}</p>` : ''}</div>${actions ? `<div class="page-actions">${actions}</div>` : ''}</div></header>`;
 
 export function team(user: User, people: Row[], values: Values = {}, error?: FieldIssue, saved = false) {
-  return layout('Equipe', `${pageHead('Equipe', 'Administradores cuidam de páginas, links e acessos. Atendentes cuidam das oportunidades.')}
+  return layout('Equipe', `${pageHead('Equipe', 'Administradores cuidam de páginas, links e acessos. Atendentes cuidam das oportunidades.', `<a class="button button-primary" href="#novo">${icon('plus')} Novo acesso</a>`)}
   ${saved ? '<p class="notice" role="status">Equipe atualizada.</p>' : ''}${error && !error.field ? alert(error.message) : ''}
-  <div class="split"><section class="card"><h2>Pessoas com acesso</h2><ul class="rows">${people.map(person => `<li class="row"><span class="avatar" aria-hidden="true">${h(initials(person.name))}</span>
+  <form id="novo" class="card fields narrow-card target-panel${error?.field ? ' open' : ''}" method="post" action="/crm/equipe"><div class="panel-head"><h2>Novo acesso</h2><a class="icon-button small" href="#" aria-label="Fechar">×</a></div>
+    <label>Nome<input name="name" required maxlength="80" value="${h(values.name)}"${invalid(error, 'name')}>${fieldError(error, 'name')}</label>
+    <div class="pair"><label>E-mail<input name="email" type="email" required maxlength="254" value="${h(values.email)}"${invalid(error, 'email')}>${fieldError(error, 'email')}</label>
+    <label>Perfil<select name="role">${option('attendant', 'Atendente', values.role || 'attendant')}${option('admin', 'Administrador', values.role)}</select></label></div>
+    <label>Senha inicial <span class="optional">(mínimo de 12 caracteres)</span><input name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"${invalid(error, 'password')}>${fieldError(error, 'password')}</label>
+    <button class="button button-primary">Criar acesso</button></form>
+  <section class="card"><h2>Pessoas com acesso</h2><ul class="rows">${people.map(person => `<li class="row"><span class="avatar" aria-hidden="true">${h(initials(person.name))}</span>
     <div class="row-main"><strong>${h(person.name)}</strong><span class="muted">${h(person.email)}</span></div><span class="tag">${person.role === 'admin' ? 'Administrador' : 'Atendente'}${person.active ? '' : ' · desativado'}</span>
     ${Number(person.id) === user.id ? '' : `<form method="post" action="/crm/equipe"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="${h(person.id)}"><button class="button button-ghost small">${person.active ? 'Desativar' : 'Reativar'}</button></form>
     <details class="tech reset"><summary>Redefinir senha</summary><form class="inline-form" method="post" action="/crm/equipe"><input type="hidden" name="action" value="password"><input type="hidden" name="id" value="${h(person.id)}"><label>Nova senha<input name="password" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label><button class="button button-primary small">Salvar</button></form></details>`}</li>`).join('')}</ul></section>
-  <form class="card fields" method="post" action="/crm/equipe"><h2>Novo acesso</h2>
-    <label>Nome<input name="name" required maxlength="80" value="${h(values.name)}"${invalid(error, 'name')}>${fieldError(error, 'name')}</label>
-    <label>E-mail<input name="email" type="email" required maxlength="254" value="${h(values.email)}"${invalid(error, 'email')}>${fieldError(error, 'email')}</label>
-    <label>Senha inicial <span class="optional">(mínimo de 12 caracteres)</span><input name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"${invalid(error, 'password')}>${fieldError(error, 'password')}</label>
-    <label>Perfil<select name="role">${option('attendant', 'Atendente', values.role || 'attendant')}${option('admin', 'Administrador', values.role)}</select></label>
-    <button class="button button-primary">Criar acesso</button></form></div>`, user);
+`, user);
 }
 
 type Lead = Row;
@@ -375,10 +376,10 @@ export async function dashboard(user: User, params: URLSearchParams, rows: Lead[
       <span class="lead-foot"><span class="avatar xs" aria-hidden="true">${h(initials(row.owner || '–'))}</span><span class="grow">${row.proposal_cents != null ? `<b>${money(row.proposal_cents)}</b>` : h(row.owner || 'Sem responsável')}</span>${followTag(row.follow_up)}</span></a>`).join('') : '<p class="lane-empty">Nenhuma oportunidade</p>'}</section>`;
   }).join('')}</div>`;
   const focus = (key: string, label: string, name: string, href: string, tone: string) =>
-    `<a class="focus tone-${tone}${totals[key] ? '' : ' zero'}" href="${href}">${icon(name)}<span><strong>${totals[key] || 0}</strong>${label}</span></a>`;
-  const metric = (key: string, label: string) => `<div class="kpi"><span>${label}</span><strong>${totals[key] || 0}</strong></div>`;
-  return layout(list ? 'Lista' : 'Funil', `${pageHead(list ? 'Lista de oportunidades' : 'Funil de vendas', '', `${user.role === 'admin' ? `<a class="button button-ghost small" href="/crm/exportar.csv?${h(base)}" download>${icon('download')} Exportar planilha</a>` : ''}<div class="segmented"><a href="/crm?${h(base)}"${list ? '' : ' aria-current="page"'}>${icon('kanban')} Funil</a><a href="/crm?${h(base)}${base ? '&amp;' : ''}view=lista"${list ? ' aria-current="page"' : ''}>${icon('list')} Lista</a></div>`)}
-  <div class="focus-row" aria-label="Prioridades">${focus('today', 'retornos para hoje', 'clock', `/crm?${view}retorno=hoje`, 'today')}${focus('late', 'retornos atrasados', 'alert', `/crm?${view}retorno=atrasado`, 'late')}${focus('unassigned', 'sem responsável', 'userx', `/crm?${view}owner=none`, 'neutral')}</div>
+    totals[key] ? `<a class="focus-chip tone-${tone}" href="${href}">${icon(name)}<strong>${totals[key]}</strong> ${label}</a>` : '';
+  const chips = focus('today', 'retornos para hoje', 'clock', `/crm?${view}retorno=hoje`, 'today') + focus('late', totals.late === 1 ? 'retorno atrasado' : 'retornos atrasados', 'alert', `/crm?${view}retorno=atrasado`, 'late') + focus('unassigned', 'sem responsável', 'userx', `/crm?${view}owner=none`, 'neutral');
+  return layout(list ? 'Lista' : 'Funil', `${pageHead(list ? 'Lista de oportunidades' : 'Funil de vendas', '', `${list && user.role === 'admin' ? `<a class="button button-ghost small desk-only" href="/crm/exportar.csv?${h(base)}" download>${icon('download')} Exportar planilha</a>` : ''}<div class="segmented"><a href="/crm?${h(base)}"${list ? '' : ' aria-current="page"'}>${icon('kanban')} Funil</a><a href="/crm?${h(base)}${base ? '&amp;' : ''}view=lista"${list ? ' aria-current="page"' : ''}>${icon('list')} Lista</a></div>`)}
+  <div class="toolbar">${chips ? `<div class="focus-chips" aria-label="Precisa de atenção">${chips}</div>` : '<p class="all-clear">' + icon('check') + ' Nenhum retorno atrasado</p>'}
   <details class="filter-box"${filtered ? ' open' : ''}><summary>${icon('list')} Buscar e filtrar${filtered ? ' <span class="tag">filtros ativos</span>' : ''}</summary><form class="filters" action="/crm"><input type="hidden" name="view" value="${list ? 'lista' : 'kanban'}">
     <label class="grow">Buscar<input name="q" type="search" maxlength="120" placeholder="Nome ou telefone" value="${h(value('q'))}"></label>
     <label>Etapa<select name="stage"><option value="">Todas</option>${stageOptions(value('stage'))}</select></label>
@@ -386,9 +387,8 @@ export async function dashboard(user: User, params: URLSearchParams, rows: Lead[
     <label>Página<select name="form"><option value="">Todas</option>${formList.map(row => option(row.id, row.name, value('form'))).join('')}</select></label>
     <label>Canal<input name="origin" maxlength="250" placeholder="instagram, cartao…" value="${h(value('origin'))}"></label>
     <label>Entrada de<input name="from" type="date" value="${h(value('from'))}"></label><label>até<input name="to" type="date" value="${h(value('to'))}"></label>
-    <div class="filter-actions"><button class="button button-primary small">Aplicar</button>${filtered ? `<a class="button button-ghost small" href="/crm${list ? '?view=lista' : ''}">Limpar</a>` : ''}</div></form></details>
-  ${list ? (rows.length ? table : '<p class="card empty">Nenhuma oportunidade encontrada.</p>') : board + '<p class="muted small-note hide-touch">Dica: arraste um card para outra coluna para mudar a etapa.</p><p class="drag-status" role="status" aria-live="polite"></p>'}
-  <section class="kpis" aria-label="Resultados do período">${metric('new', 'Novos leads')}${metric('proposal', 'Propostas enviadas')}${metric('confirmed', 'Eventos confirmados')}</section>`, user);
+    <div class="filter-actions"><button class="button button-primary small">Aplicar</button>${filtered ? `<a class="button button-ghost small" href="/crm${list ? '?view=lista' : ''}">Limpar</a>` : ''}</div></form></details></div>
+  ${list ? (rows.length ? table : '<p class="card empty">Nenhuma oportunidade encontrada.</p>') : board + '<p class="muted small-note hide-touch">Arraste um card para outra coluna para mudar a etapa.</p><p class="drag-status" role="status" aria-live="polite"></p>'}`, user);
 }
 
 /** Abre a conversa no WhatsApp com uma mensagem pronta para o cliente. */
@@ -410,28 +410,31 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
   const entries = await entriesOf(Number(row.id));
   const history = await db.all('SELECT h.*, u.name FROM history h LEFT JOIN users u ON u.id=h.user_id WHERE h.opportunity_id=? ORDER BY h.id DESC', row.id);
   const origin = row.origin === '/' ? 'Site (página inicial)' : 'Página ' + row.origin;
-  const editor = `<form class="card fields sticky" method="post" action="/crm/oportunidades/${row.id}"><h2>Atualizar atendimento</h2>
+  const editable = canEdit(user, row);
+  const historyItem = (item: Row) => `<li><small>${timestamp(item.created_at)} · ${h(item.name || 'Formulário do site')}</small><p class="preserve">${h(item.detail)}</p></li>`;
+  const stage = String(form.stage);
+  const editor = `<form class="card fields sticky lead-editor" method="post" action="/crm/oportunidades/${row.id}"><h2>Atualizar atendimento</h2>
   <input type="hidden" name="version" value="${h(form.version)}">
-  <label>Etapa<select name="stage">${stageOptions(form.stage)}</select></label>
-  ${user.role === 'admin' ? `<label>Responsável<select name="owner"><option value="">Sem responsável</option>${ownerOptions(ownerList, form.owner)}</select></label>` : `<p class="muted">Responsável: ${h(row.owner || user.name)}</p>`}
+  <label>Etapa<select name="stage" data-stage-select>${stageOptions(form.stage)}</select></label>
+  <label class="check when-confirmed${stage === 'confirmed' ? '' : ' is-hidden'}"><input type="checkbox" name="availability" value="1"${checked(form.availability === '1')}> Verifiquei que a data está livre</label>
+  <label class="when-lost${stage === 'lost' ? '' : ' is-hidden'}">Motivo da perda<input name="lost_reason" maxlength="500" placeholder="Ex.: fechou com outra empresa" value="${h(form.lost_reason)}"></label>
   <div class="field-pair"><label>Data do evento<input type="date" name="event_date" value="${h(form.event_date)}"></label>
   <label>Próximo retorno<input type="date" name="follow_up" value="${h(form.follow_up)}"></label></div>
-  <label>Valor da proposta (R$)<input name="proposal" inputmode="decimal" maxlength="12" value="${h(form.proposal)}" placeholder="1.200,50"></label>
-  <label>O que está incluso nesta proposta <span class="optional">(vazio usa o modelo padrão)</span><textarea name="proposal_notes" rows="3" maxlength="2000">${h(form.proposal_notes)}</textarea></label>
-  <label class="check"><input type="checkbox" name="image_consent" value="1"${checked(values ? values.image_consent === '1' : row.image_consent)}> Cliente autorizou o uso de imagem</label>
-  <label class="check"><input type="checkbox" name="availability" value="1"${checked(form.availability === '1')}> Verifiquei a disponibilidade da data</label>
-  <label>Motivo da perda <span class="optional">(só na etapa Perdido)</span><input name="lost_reason" maxlength="500" value="${h(form.lost_reason)}"></label>
-  <label>Anotação<textarea name="annotation" maxlength="1500" rows="3" placeholder="O que foi combinado com o cliente?">${h(form.annotation)}</textarea></label><button class="button button-primary button-block">Salvar</button></form>`;
-  return layout('Oportunidade', `${pageHead(h(row.contact_name), `${stageBadge(row.stage)} <span>${h(row.city || 'Cidade a definir')}</span> · <span>${date(row.event_date)}</span>`,
+  <div class="field-pair"><label>Valor (R$)<input name="proposal" inputmode="decimal" maxlength="12" value="${h(form.proposal)}" placeholder="1.200,50"></label>
+  ${user.role === 'admin' ? `<label>Responsável<select name="owner"><option value="">Ninguém</option>${ownerOptions(ownerList, form.owner)}</select></label>` : `<p class="muted">Responsável: ${h(row.owner || user.name)}</p>`}</div>
+  <label>Anotação<textarea name="annotation" maxlength="1500" rows="2" placeholder="O que foi combinado com o cliente?">${h(form.annotation)}</textarea></label>
+  <details class="more"${form.proposal_notes ? ' open' : ''}><summary>Mais opções</summary><div class="fields">
+    <label>Itens desta proposta <span class="optional">(vazio usa o modelo padrão)</span><textarea name="proposal_notes" rows="3" maxlength="2000">${h(form.proposal_notes)}</textarea></label>
+    <label class="check"><input type="checkbox" name="image_consent" value="1"${checked(values ? values.image_consent === '1' : row.image_consent)}> Cliente autorizou o uso de imagem</label></div></details>
+  <button class="button button-primary button-block">Salvar</button></form>`;
+  return layout('Oportunidade', `${pageHead(h(row.contact_name), `${stageBadge(row.stage)} <span>${h(row.city || 'Cidade a definir')}</span> · <span>${date(row.event_date)}</span>${row.follow_up && !['confirmed', 'lost'].includes(row.stage) ? ` · <span>Retorno em ${date(row.follow_up)}</span>` : ''}`,
     `<a class="button button-ghost" href="/crm/oportunidades/${row.id}/proposta.pdf" download>${icon('download')} Proposta PDF</a><a class="button button-whats" href="${whatsLink(row, user)}" target="_blank" rel="noopener noreferrer">${icon('chat')} WhatsApp</a>`, ['/crm', 'Funil'])}${alert(error)}
   <div class="detail-grid"><div class="stack">
-    <section class="card"><h2>Contato e evento</h2><dl><dt>WhatsApp</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">${h(phoneLabel(row.phone))}</a></dd><dt>Tipo</dt><dd>${h(row.event_type || '—')}</dd><dt>Data</dt><dd>${date(row.event_date)}</dd><dt>Responsável</dt><dd>${h(row.owner || 'Sem responsável')}</dd><dt>Proposta</dt><dd>${money(row.proposal_cents)}</dd><dt>Próximo retorno</dt><dd>${row.follow_up ? date(row.follow_up) : '—'}</dd>${row.lost_reason ? `<dt>Motivo da perda</dt><dd>${h(row.lost_reason)}</dd>` : ''}<dt>Observações</dt><dd class="preserve">${h(row.notes || '—')}</dd><dt>Uso de imagem</dt><dd>${row.image_consent ? `Autorizado${row.image_consent_at ? ' em ' + timestamp(row.image_consent_at) : ''}` : 'Não autorizado'} · <a href="/crm/oportunidades/${row.id}/termo-imagem.pdf" download>Termo para assinatura (PDF)</a></dd></dl></section>
+    <section class="card"><h2>Contato e evento</h2><dl class="facts"><dt>WhatsApp</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">${h(phoneLabel(row.phone))}</a>${row.contact_id ? ` · <a href="/crm/clientes/${row.contact_id}">ficha do cliente</a>` : ''}</dd><dt>Evento</dt><dd>${h(row.event_type || 'Tipo a definir')} · ${date(row.event_date)} · ${h(row.city || 'cidade a definir')}</dd>${editable ? '' : `<dt>Responsável</dt><dd>${h(row.owner || 'Sem responsável')}</dd><dt>Proposta</dt><dd>${money(row.proposal_cents)}</dd>`}${row.lost_reason ? `<dt>Motivo da perda</dt><dd>${h(row.lost_reason)}</dd>` : ''}${row.notes ? `<dt>Observações</dt><dd class="preserve">${h(row.notes)}</dd>` : ''}<dt>Uso de imagem</dt><dd>${row.image_consent ? `Autorizado${row.image_consent_at ? ' em ' + timestamp(row.image_consent_at).slice(0, 10) : ''}` : 'Não autorizado'} · <a href="/crm/oportunidades/${row.id}/termo-imagem.pdf" download>termo em PDF</a></dd><dt>Origem</dt><dd>${h(row.link_name ? 'Link ' + row.link_name : origin)}${row.form_name && row.origin !== '/' ? '' : row.form_name ? ' · ' + h(row.form_name) : ''}${campaign ? ` <details class="tech inline"><summary>UTM</summary><dl>${campaign}</dl></details>` : ''}</dd></dl></section>
     ${financeCard(user, row, entries)}
     ${answers ? `<section class="card"><h2>Respostas da página</h2><dl>${answers}</dl></section>` : ''}
-    <section class="card"><h2>De onde veio</h2><dl><dt>Página</dt><dd>${h(row.form_name || '—')}</dd>${row.link_name ? `<dt>Link</dt><dd>${h(row.link_name)}</dd>` : ''}<dt>Endereço</dt><dd>${h(origin)}</dd></dl>
-      ${campaign ? `<details class="tech"><summary>Detalhes técnicos (UTM)</summary><dl>${campaign}</dl></details>` : ''}</section>
-    <section class="card"><h2>Histórico</h2><ol class="timeline">${history.map(item => `<li><small>${timestamp(item.created_at)} · ${h(item.name || 'Formulário do site')}</small><p class="preserve">${h(item.detail)}</p></li>`).join('')}</ol></section></div>
-  ${canEdit(user, row) ? editor : '<p class="card">Somente o responsável e os administradores podem editar esta oportunidade.</p>'}</div>`, user);
+    <section class="card"><h2>Histórico</h2><ol class="timeline">${history.slice(0, 5).map(historyItem).join('')}</ol>${history.length > 5 ? `<details class="more"><summary>Ver mais ${history.length - 5}</summary><ol class="timeline">${history.slice(5).map(historyItem).join('')}</ol></details>` : ''}</section></div>
+  ${editable ? editor : '<p class="card">Somente o responsável e os administradores podem editar esta oportunidade.</p>'}</div>`, user);
 }
 
 const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
@@ -471,10 +474,11 @@ function financeCard(user: User, row: Lead, entries: Row[]) {
     <div class="money-row"><div><small>Valor combinado</small><strong>${total == null ? '—' : money(total)}</strong></div>
       <div class="ok"><small>Recebido</small><strong>${money(received)}</strong></div>
       <div class="${due ? 'warn' : 'ok'}"><small>Falta receber</small><strong>${due == null ? '—' : money(due)}</strong></div>
-      ${spent ? `<div><small>Despesas do evento</small><strong>${money(spent)}</strong></div><div><small>Lucro</small><strong>${money(received - spent)}</strong></div>` : ''}</div>
+</div>
+    ${spent ? `<p class="muted small-note">Despesas do evento: <strong>${money(spent)}</strong> · Lucro até agora: <strong>${money(received - spent)}</strong></p>` : ''}
     ${total == null ? '<p class="muted small-note">Informe o valor da proposta para ver quanto falta receber.</p>' : ''}
     ${entryRows(entries, user, path + '#financeiro')}
-    ${canEdit(user, row) ? `<details class="add-entry"${entries.length ? '' : ' open'}><summary>${icon('plus')} Lançar recebimento ou despesa</summary>${entryForm(path + '/financeiro', {}, undefined, true)}</details>` : ''}
+    ${canEdit(user, row) ? `<details class="add-entry"><summary>${icon('plus')} Lançar recebimento ou despesa</summary>${entryForm(path + '/financeiro', {}, undefined, true)}</details>` : ''}
   </section>`;
 }
 
@@ -483,8 +487,9 @@ export function financePage(user: User, month: string, data: Awaited<ReturnType<
   const balance = data.income - data.expense;
   const base = '/crm/financeiro?mes=';
   const today = todayIso();
-  return layout('Financeiro', `${pageHead('Financeiro', 'Recebimentos, despesas e o que falta receber dos eventos confirmados.', user.role === 'admin' ? `<a class="button button-ghost" href="/crm/financeiro/exportar.csv?mes=${month}" download>${icon('download')} Planilha do mês</a>` : '')}
+  return layout('Financeiro', `${pageHead('Financeiro', 'Recebimentos, despesas e o que falta receber dos eventos confirmados.', user.role === 'admin' ? `<a class="button button-ghost desk-only" href="/crm/financeiro/exportar.csv?mes=${month}" download>${icon('download')} Planilha</a><a class="button button-primary" href="#lancar">${icon('plus')} Lançamento geral</a>` : '')}
   ${message ? `<p class="notice" role="status">${h(message)}</p>` : ''}
+  ${user.role === 'admin' ? `<section id="lancar" class="card narrow-card target-panel${error ? ' open' : ''}"><div class="panel-head"><h2>Lançamento geral</h2><a class="icon-button small" href="#" aria-label="Fechar">×</a></div><p class="muted small-note">Para gastos ou entradas que não são de um evento (manutenção, marketing…). Pagamento de cliente se lança na ficha do evento.</p>${entryForm('/crm/financeiro', values || { kind: 'out', paid_on: month === today.slice(0, 7) ? today : month + '-01' }, error)}</section>` : ''}
   <div class="cal-head month-nav"><a class="button button-ghost small" href="${base + shiftMonth(month, -1)}" aria-label="Mês anterior">‹</a><h2>${h(monthLabel(month))}</h2><a class="button button-ghost small" href="${base + shiftMonth(month, 1)}" aria-label="Próximo mês">›</a>${month !== today.slice(0, 7) ? '<a class="button button-ghost small" href="/crm/financeiro">Mês atual</a>' : ''}</div>
   <div class="kpis wide finance-kpis">
     <div class="kpi"><small>Recebido no mês</small><strong>${money(data.income)}</strong></div>
@@ -499,7 +504,6 @@ export function financePage(user: User, month: string, data: Awaited<ReturnType<
       <span class="ledger-value">${money(row.due)}</span></li>`).join('')}</ul>` : '<p class="muted">Nenhum valor pendente nos eventos confirmados.</p>'}</section>
     <section class="card"><h2>Lançamentos do mês</h2>${entryRows(data.entries, user, base + month, true)}</section>
   </div><div class="stack">
-    ${user.role === 'admin' ? `<section class="card"><h2>Lançamento geral</h2><p class="muted small-note">Para gastos que não são de um evento (manutenção, marketing…). Pagamentos de clientes lance na ficha do evento.</p>${entryForm('/crm/financeiro', values || { kind: 'out', paid_on: month === today.slice(0, 7) ? today : month + '-01' }, error)}</section>` : ''}
     ${data.byCategory.length ? `<section class="card"><h2>Por categoria</h2><dl class="category-list">${data.byCategory.map(item => `<dt>${h(item.category)}</dt><dd class="${item.kind === 'in' ? 'pos' : 'neg'}">${item.kind === 'in' ? '+' : '−'} ${money(item.total)}</dd>`).join('')}</dl></section>` : ''}
   </div></div>`, user);
 }
@@ -512,14 +516,14 @@ function upcomingList(items: UpcomingBirthday[]) {
   return items.length ? `<ul class="ledger birthdays">${items.map(item => `<li class="${item.days <= 7 ? 'soon' : ''}">
     <span class="bday-badge"><strong>${item.next.slice(8, 10)}/${item.next.slice(5, 7)}</strong>${whenLabel(item.days)}</span>
     <span class="ledger-main"><strong>${h(item.name)}${item.age > 0 && item.age < 18 ? ` · faz ${item.age} ${item.age === 1 ? 'ano' : 'anos'}` : ''}</strong><small><a href="/crm/clientes/${item.contact_id}">${h(item.contact_name)}</a></small></span>
-    <a class="button button-whats small" href="${birthdayWhats(item.phone, String(item.contact_name), { name: String(item.name), days: item.days, next: item.next, age: item.age })}" target="_blank" rel="noopener noreferrer">${icon('chat')} Mensagem</a></li>`).join('')}</ul>`
+    <a class="button button-whats small" href="${birthdayWhats(item.phone, String(item.contact_name), { name: String(item.name), days: item.days, next: item.next, age: item.age })}" target="_blank" rel="noopener noreferrer" aria-label="Mandar mensagem no WhatsApp">${icon('chat')}<span class="btn-label"> Mensagem</span></a></li>`).join('')}</ul>`
     : '<p class="muted">Nenhum aniversário nos próximos 60 dias.</p>';
 }
 
 /** Tela Clientes: aniversários chegando e a base de clientes. */
 export function clientsPage(user: User, rows: Row[], upcoming: UpcomingBirthday[], q: string) {
   return layout('Clientes', `${pageHead('Clientes', 'Todos que já pediram orçamento ou fizeram festa, com os aniversários para lembrar.', `<a class="button button-primary" href="/crm/clientes/novo">${icon('plus')} Novo cliente</a>`)}
-  <div class="split"><div class="stack">
+  <div class="split clients-split"><div class="stack">
     <form class="card search-row" method="get" action="/crm/clientes"><input name="q" type="search" maxlength="80" placeholder="Buscar por nome, WhatsApp ou aniversariante" value="${h(q)}" aria-label="Buscar clientes"><button class="button button-ghost">Buscar</button></form>
     <section class="card flush"><ul class="rows">${rows.length ? rows.map(row => `<li class="row client-row">
       <span class="avatar" aria-hidden="true">${h(initials(row.name))}</span>

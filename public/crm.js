@@ -143,3 +143,14 @@ document.querySelectorAll('.entry-form').forEach(form => {
     if (group && !group.contains(select.selectedOptions[0])) select.value = group.querySelector('option').value;
   }));
 });
+
+// Ficha: mostra "motivo da perda" só em Perdido e "data livre" só em Confirmado.
+document.querySelectorAll('[data-stage-select]').forEach(select => {
+  const form = select.closest('form');
+  const sync = () => {
+    form.querySelectorAll('.when-lost').forEach(el => el.classList.toggle('is-hidden', select.value !== 'lost'));
+    form.querySelectorAll('.when-confirmed').forEach(el => el.classList.toggle('is-hidden', select.value !== 'confirmed'));
+  };
+  select.addEventListener('change', sync);
+  sync();
+});

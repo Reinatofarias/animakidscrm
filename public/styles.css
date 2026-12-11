@@ -864,6 +864,69 @@ a.cal-num:hover { background: #F2F4F7; }
 .button.small { min-height: 2rem; padding: .25rem .7rem; font-size: .8rem; }
 @media (max-width: 720px) {
   .birthdays li { grid-template-columns: 4.2rem 1fr auto; }
-  .birthdays li .button { grid-column: 2 / 3; justify-self: start; }
-  .client-row .row-stat:last-child { display: none; }
+  .clients-split .birthdays li { grid-template-columns: 4.2rem 1fr auto; }
+  .clients-split .btn-label { display: none; }
+  .clients-split .birthdays .button { padding: .4rem .6rem; }
+  .clients-split > .stack:last-child { order: -1; }
+  .clients-split { display: flex; flex-direction: column; }
+  .client-row .row-stat { display: none; }
 }
+
+/* ---------- Revisão de UX ---------- */
+/* Rótulo e "(opcional)" na mesma linha; o campo ocupa a linha de baixo. */
+.crm .fields label, .crm label.field { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .35rem; row-gap: .3rem; }
+.crm .fields label > input, .crm .fields label > select, .crm .fields label > textarea, .crm label.field > input { flex: 1 0 100%; }
+.crm .fields label.check { flex-wrap: nowrap; align-items: center; gap: .55rem; }
+.crm .fields label .field-error { flex-basis: 100%; }
+.is-hidden { display: none !important; }
+/* Barra do funil: prioridades como chips e filtro ao lado */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: .25rem 0 1rem; }
+.toolbar .filter-box { margin: 0; }
+.focus-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.focus-chip { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.4rem; padding: .3rem .85rem; border-radius: 999px; font-size: .85rem; text-decoration: none; border: 1px solid var(--c-border); background: #fff; color: var(--c-text) !important; }
+.focus-chip .icon { width: 1rem; height: 1rem; }
+.focus-chip.tone-late { background: #FEF3F2; border-color: #FECDCA; color: #B42318 !important; }
+.focus-chip.tone-today { background: #EFF8FF; border-color: #B2DDFF; color: #175CD3 !important; }
+.all-clear { display: inline-flex; align-items: center; gap: .35rem; margin: 0; font-size: .85rem; color: #067647; }
+.all-clear .icon { width: 1rem; height: 1rem; }
+/* Formulários que abrem por botão */
+.panel { margin-bottom: 1rem; }
+.panel > summary { list-style: none; display: inline-flex; cursor: pointer; }
+.panel > summary::-webkit-details-marker { display: none; }
+.panel[open] > summary { margin-bottom: .75rem; opacity: .8; }
+.page-head + .panel { margin-top: -.25rem; }
+/* Ficha: fatos compactos, "mais opções" recolhido */
+.facts dd details.inline { display: inline; margin-left: .35rem; }
+.facts dd details.inline summary { display: inline; cursor: pointer; color: var(--c-muted); font-size: .8rem; }
+.more > summary { cursor: pointer; font-weight: 600; font-size: .875rem; color: var(--c-muted); padding: .25rem 0; }
+.more[open] > summary { margin-bottom: .6rem; }
+.lead-editor { gap: .85rem; }
+@media (max-width: 63.99rem) {
+  .detail-grid { display: flex; flex-direction: column; }
+  .detail-grid > .lead-editor { order: -1; position: static; }
+}
+@media (max-width: 720px) {
+  .lane { min-height: 0; }
+  .lane-empty { padding: .5rem 0; }
+  .page-actions .segmented { order: -1; }
+}
+.crm .fields label > input[type="checkbox"], .crm .fields label > input[type="radio"] { flex: 0 0 auto; }
+@media (max-width: 720px) {
+  .board { align-items: start; }
+  .lane { min-height: 8rem; }
+  .toolbar { gap: .5rem; }
+}
+.target-panel { display: none; margin-bottom: 1rem; }
+.target-panel:target, .target-panel.open { display: grid; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.panel-head h2 { margin: 0; }
+@media (max-width: 720px) {
+  .money-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+  .money-row > div { padding: .45rem .5rem; }
+  .money-row strong { font-size: .85rem; }
+  .money-row small { font-size: .65rem; }
+}
+@media (max-width: 39.99rem) { .desk-only { display: none !important; } }
+.crm .target-panel:not(:target):not(.open) { display: none; }
+.crm dl.category-list { display: grid; grid-template-columns: 1fr auto; }
+.crm dl.category-list dd { margin: 0; }
