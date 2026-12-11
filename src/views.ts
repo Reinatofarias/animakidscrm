@@ -13,6 +13,7 @@ import { birthdayMessage } from './clients.ts';
 import type { getClient, UpcomingBirthday } from './clients.ts';
 import type { financeMonth } from './finance.ts';
 import { defaultFormConfig } from './defaults.ts';
+import { barList, columnChart, monthShort } from './charts.ts';
 import type { TrackedLink } from './links.ts';
 
 export function h(value: unknown = '') {
@@ -20,6 +21,8 @@ export function h(value: unknown = '') {
 }
 
 const icons: Record<string, string> = {
+  trash: '<path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-4 4 3 3"/>',
   truck: '<path d="M2 6h12v10H2z"/><path d="M14 10h4l4 4v2h-8"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/>',
   ruler: '<path d="M3 15 15 3l6 6L9 21z"/><path d="m7 11 2 2m1-5 2 2m1-5 2 2"/>',
   heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/>',
@@ -54,6 +57,9 @@ const icons: Record<string, string> = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/>'
 };
+/** Área de exclusão: fechada por padrão e exige marcar a confirmação antes de excluir. */
+export const dangerZone = (action: string, title: string, text: string, fields: Record<string, unknown> = {}) =>
+  `<details class="danger-zone"><summary>${icon('trash')} ${title}</summary><form method="post" action="${action}">${Object.entries(fields).map(([name, value]) => `<input type="hidden" name="${name}" value="${h(value)}">`).join('')}<p>${text}</p><label class="check"><input type="checkbox" name="confirm" value="1" required> <span>Entendo que não dá para desfazer.</span></label><button class="button button-danger small">${icon('trash')} Excluir de vez</button></form></details>`;
 export const icon = (name: string, className = 'icon') =>
   `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${icons[name] || ''}</svg>`;
 
@@ -337,8 +343,9 @@ export function team(user: User, people: Row[], values: Values = {}, error?: Fie
     <button class="button button-primary">Criar acesso</button></form>
   <section class="card"><h2>Pessoas com acesso</h2><ul class="rows">${people.map(person => `<li class="row"><span class="avatar" aria-hidden="true">${h(initials(person.name))}</span>
     <div class="row-main"><strong>${h(person.name)}</strong><span class="muted">${h(person.email)}</span></div><span class="tag">${person.role === 'admin' ? 'Administrador' : 'Atendente'}${person.active ? '' : ' · desativado'}</span>
-    ${Number(person.id) === user.id ? '' : `<form method="post" action="/crm/equipe"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="${h(person.id)}"><button class="button button-ghost small">${person.active ? 'Desativar' : 'Reativar'}</button></form>
-    <details class="tech reset"><summary>Redefinir senha</summary><form class="inline-form" method="post" action="/crm/equipe"><input type="hidden" name="action" value="password"><input type="hidden" name="id" value="${h(person.id)}"><label>Nova senha<input name="password" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label><button class="button button-primary small">Salvar</button></form></details>`}</li>`).join('')}</ul></section>
+    ${Number(person.id) === user.id ? '<a class="button button-ghost small" href="/crm/conta">Minha senha</a>' : `<div class="row-actions"><a class="button button-ghost small" href="#senha-${h(person.id)}">${icon('key')} Redefinir senha</a><form method="post" action="/crm/equipe"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="${h(person.id)}"><button class="button button-ghost small">${person.active ? 'Desativar' : 'Reativar'}</button></form></div>
+    <form id="senha-${h(person.id)}" class="inline-form target-panel row-panel" method="post" action="/crm/equipe"><input type="hidden" name="action" value="password"><input type="hidden" name="id" value="${h(person.id)}"><label>Nova senha para ${h(person.name)} <span class="optional">(mínimo de 12 caracteres)</span><input name="password" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label><button class="button button-primary small">Salvar senha</button><a class="button button-ghost small" href="#">Cancelar</a><p class="muted small-note">A pessoa sai dos aparelhos conectados e entra de novo com a senha nova. Envie a senha para ela pelo WhatsApp.</p></form>
+    <div class="row-panel">${dangerZone('/crm/equipe', `Excluir acesso de ${h(person.name)}`, 'Apaga o acesso. As oportunidades dela ficam sem responsável e o histórico continua. Se quiser só bloquear por um tempo, use Desativar.', { action: 'delete', id: person.id })}</div>`}</li>`).join('')}</ul></section>
 `, user);
 }
 
@@ -434,7 +441,8 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
     ${financeCard(user, row, entries)}
     ${answers ? `<section class="card"><h2>Respostas da página</h2><dl>${answers}</dl></section>` : ''}
     <section class="card"><h2>Histórico</h2><ol class="timeline">${history.slice(0, 5).map(historyItem).join('')}</ol>${history.length > 5 ? `<details class="more"><summary>Ver mais ${history.length - 5}</summary><ol class="timeline">${history.slice(5).map(historyItem).join('')}</ol></details>` : ''}</section></div>
-  ${editable ? editor : '<p class="card">Somente o responsável e os administradores podem editar esta oportunidade.</p>'}</div>`, user);
+  ${editable ? editor : '<p class="card">Somente o responsável e os administradores podem editar esta oportunidade.</p>'}</div>
+  ${user.role === 'admin' ? dangerZone(`/crm/oportunidades/${row.id}/excluir`, 'Excluir esta oportunidade', 'Apaga a oportunidade, as respostas e o histórico. A ficha do cliente continua. Lançamentos de dinheiro ligados a ela ficam no Financeiro, sem o vínculo.') : ''}`, user);
 }
 
 const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
@@ -572,7 +580,8 @@ export function clientPage(user: User, data: NonNullable<Awaited<ReturnType<type
       <span class="ledger-main"><a class="strong-link" href="/crm/oportunidades/${lead.id}">${h(lead.event_type || 'Evento')}</a><small>${h(lead.city || 'Cidade a definir')} · pedido em ${timestamp(lead.created_at).slice(0, 10)}</small></span>
       ${stageBadge(lead.stage)}</li>`).join('')}</ul>` : '<p class="muted">Nenhum pedido ainda.</p>'}
       <p class="muted small-note">Total recebido deste cliente: <strong>${money(paid)}</strong></p></section>
-  </div><form class="card fields sticky" method="post" action="${path}"><h2>Dados do cliente</h2>${clientFields(clientValues, error?.field?.startsWith('birthday') ? undefined : error)}<button class="button button-primary button-block">Salvar</button></form></div>`, user);
+  </div><form class="card fields sticky" method="post" action="${path}"><h2>Dados do cliente</h2>${clientFields(clientValues, error?.field?.startsWith('birthday') ? undefined : error)}<button class="button button-primary button-block">Salvar</button></form></div>
+  ${user.role === 'admin' ? dangerZone(`${path}/excluir`, 'Excluir cliente e todos os dados', 'Apaga o cliente, os aniversários e todas as festas e pedidos dele (atende ao pedido de exclusão da LGPD). Lançamentos de dinheiro ficam no Financeiro, sem o nome ligado.') : ''}`, user);
 }
 
 export type AgendaView = { list: boolean; month: string; today: string; message?: string };
@@ -739,7 +748,8 @@ export async function pageEditor(user: User, form: CaptureForm | undefined, valu
     <div class="save-bar"><button class="button button-primary">${form ? 'Salvar alterações' : 'Criar página'}</button></div>
   </form>
   ${form ? `<aside class="stack"><section class="card" id="links"><h2>Links desta página</h2><p class="muted">Um link para cada lugar onde você divulga. Assim o CRM mostra de onde veio cada cliente.</p>
-    ${linkRows(pageLinks, host, true)}<a class="button button-primary small" href="/crm/links/novo?target=${form.id}">${icon('plus')} Criar link</a></section></aside>` : ''}</div>`, user);
+    ${linkRows(pageLinks, host, true)}<a class="button button-primary small" href="/crm/links/novo?target=${form.id}">${icon('plus')} Criar link</a></section></aside>` : ''}</div>
+  ${form && !fixedSlugs.includes(form.slug) ? dangerZone(`/crm/paginas/${form.id}/excluir`, 'Excluir esta página', 'A página sai do ar. Os leads que vieram por ela continuam no CRM, só sem o nome da página.') : ''}`, user);
 }
 
 const channelLabel = (link: TrackedLink) => link.channel === 'outro' ? 'Outro: ' + link.utm_source.replace(/_/g, ' ') : channels[link.channel]?.label || link.channel;
@@ -784,7 +794,8 @@ export async function linkEditor(user: User, link: TrackedLink | undefined, valu
     ${config.publicUrl ? '' : '<p class="alert">Configure PUBLIC_URL com o endereço do site antes de imprimir.</p>'}</aside>` : '';
   return layout(link ? 'Link' : 'Novo link', `${pageHead(link ? h(link.name) : 'Novo link', link ? h(channelLabel(link)) : 'Escolha a página e onde vai divulgar. O resto o CRM faz sozinho.', '', ['/crm/links', 'Links'])}
   ${saved ? '<p class="notice" role="status">Link salvo.</p>' : ''}${error ? alert(error.message) : ''}
-  <div class="split${link ? '' : ' single'}">${editor}${result}</div>`, user);
+  <div class="split${link ? '' : ' single'}">${editor}${result}</div>
+  ${link ? dangerZone(`/crm/links/${link.id}/excluir`, 'Excluir este link', 'O link e o QR Code param de funcionar. Os leads que vieram por ele continuam no CRM.') : ''}`, user);
 }
 
 export function account(user: User, message = '', error?: FieldIssue) {
@@ -857,25 +868,38 @@ export function settingsPage(user: User, values: Record<string, string>, saved =
   <aside class="card"><h2>Como funciona</h2><p class="muted">Na ficha de cada oportunidade, o botão <strong>Proposta PDF</strong> gera o documento com o nome do cliente, a data, a cidade e o valor. Depois é só enviar pelo WhatsApp.</p></aside></div>`, user);
 }
 
-type Report = {
-  from: string; to: string; leads: number; confirmed: number; revenue: number; lost: number; conversion: number;
+export type Report = {
+  from: string; to: string; leads: number; confirmed: number; revenue: number; lost: number; conversion: number; income: number; expense: number;
   sources: Row[]; forms: Row[]; reasons: Row[]; months: Row[]; stages: Row[];
 };
+/** Formato curto de dinheiro para o eixo dos gráficos: R$ 0, R$ 500, R$ 2,5 mil. */
+export const moneyAxis = (cents: number) => {
+  const reais = cents / 100;
+  return reais >= 1000 ? 'R$ ' + (reais / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : 'R$ ' + Math.round(reais).toLocaleString('pt-BR');
+};
+export const sourceName = (value: unknown) => String(value || 'direto').replace(/_/g, ' ').replace(/^./, char => char.toUpperCase());
 export function reports(user: User, data: Report) {
   const pct = (value: number) => (value * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
-  const bar = (value: number, max: number) => `<span class="bar"><span class="w${max ? Math.round(value / max * 20) * 5 : 0}"></span></span>`;
-  const maxMonth = Math.max(1, ...data.months.map(row => Number(row.leads)));
-  const maxSource = Math.max(1, ...data.sources.map(row => Number(row.leads)));
   const kpi = (label: string, value: string, hint = '') => `<div class="kpi"><span>${label}</span><strong>${value}</strong>${hint ? `<small>${hint}</small>` : ''}</div>`;
   const table = (title: string, head: string[], rows: string[][]) => `<section class="card"><h2>${title}</h2>${rows.length ? `<table class="data compact"><thead><tr>${head.map(cell => `<th>${cell}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p class="empty-inline">Sem dados no período.</p>'}</section>`;
-  return layout('Relatórios', `${pageHead('Relatórios', `De ${date(data.from)} a ${date(data.to)}`, `<form class="period" action="/crm/relatorios"><label>De<input type="date" name="from" value="${h(data.from)}"></label><label>Até<input type="date" name="to" value="${h(data.to)}"></label><button class="button button-ghost small">Ver</button></form>`)}
+  const months = data.months.map(row => ({ label: monthShort(String(row.month)), row }));
+  const leadsChart = columnChart('Leads e fechamentos por mês', months.map(({ label, row }) => ({ label, values: [Number(row.leads), Number(row.confirmed)] })),
+    [{ name: 'Leads', key: 's1' }, { name: 'Fechados', key: 's2' }], value => String(Math.round(value)), { labels: true, axis: value => Number.isInteger(value) ? String(value) : '' });
+  const hasMoney = data.months.some(row => Number(row.income) || Number(row.expense));
+  const moneyChart = hasMoney ? columnChart('Entradas e saídas por mês', months.map(({ label, row }) => ({ label, values: [Number(row.income), Number(row.expense)] })),
+    [{ name: 'Entradas', key: 's1' }, { name: 'Saídas', key: 's2' }], value => money(value), { axis: moneyAxis }) : '<p class="empty-inline">Nenhum lançamento no financeiro nestes meses.</p>';
+  const sources = data.sources.length ? barList(data.sources.map(row => ({ label: sourceName(row.source), value: Number(row.leads), note: `${row.confirmed} fechados`, tip: `${sourceName(row.source)}: ${row.leads} leads, ${row.confirmed} fechados` }))) : '<p class="empty-inline">Sem dados no período.</p>';
+  const funnel = barList(data.stages.map(row => ({ label: stages[row.stage as keyof typeof stages] ?? String(row.stage), value: Number(row.total), note: Number(row.value) ? money(row.value) : '' })));
+  const query = `from=${encodeURIComponent(data.from)}&amp;to=${encodeURIComponent(data.to)}`;
+  return layout('Relatórios', `${pageHead('Relatórios', `De ${date(data.from)} a ${date(data.to)}`, `<form class="period" action="/crm/relatorios"><label>De<input type="date" name="from" value="${h(data.from)}"></label><label>Até<input type="date" name="to" value="${h(data.to)}"></label><button class="button button-ghost small">Ver</button></form><a class="button button-primary small" href="/crm/relatorios.pdf?${query}" download>${icon('download')} Baixar PDF</a>`)}
   <section class="kpis wide">${kpi('Leads no período', String(data.leads))}${kpi('Eventos fechados', String(data.confirmed))}${kpi('Taxa de fechamento', pct(data.conversion), 'fechados ÷ leads do período')}${kpi('Valor fechado', money(data.revenue))}${kpi('Ticket médio', data.confirmed ? money(Math.round(data.revenue / data.confirmed)) : '—')}${kpi('Perdidos', String(data.lost))}</section>
   <div class="split even">
-    <section class="card"><h2>Leads por mês</h2><ul class="bars">${data.months.map(row => `<li><span class="bar-label">${h(row.label)}</span>${bar(Number(row.leads), maxMonth)}<span class="bar-value">${row.leads} <small>${row.confirmed} fechados</small></span></li>`).join('')}</ul></section>
-    <section class="card"><h2>De onde vêm os clientes</h2>${data.sources.length ? `<ul class="bars">${data.sources.map(row => `<li><span class="bar-label">${h(String(row.source).replace(/_/g, ' '))}</span>${bar(Number(row.leads), maxSource)}<span class="bar-value">${row.leads} <small>${row.confirmed} fechados</small></span></li>`).join('')}</ul>` : '<p class="empty-inline">Sem dados no período.</p>'}</section>
+    <section class="card"><h2>Leads e fechamentos por mês</h2>${leadsChart}<p class="chart-note">Fechados: leads que chegaram no mês e hoje estão como evento confirmado.</p></section>
+    <section class="card"><h2>Entradas e saídas por mês</h2>${moneyChart}<p class="chart-note">No período: entradas ${money(data.income)}, saídas ${money(data.expense)}, saldo ${money(data.income - data.expense)}.</p></section>
+    <section class="card"><h2>De onde vêm os clientes</h2>${sources}</section>
+    <section class="card"><h2>Funil agora</h2>${funnel}<p class="chart-note">Quantidade de oportunidades em cada etapa hoje e o valor das propostas.</p></section>
     ${table('Por página de captura', ['Página', 'Leads', 'Fechados', 'Valor'], data.forms.map(row => [h(row.name || '—'), String(row.leads), String(row.confirmed), money(row.revenue)]))}
     ${table('Motivos de perda', ['Motivo', 'Quantidade'], data.reasons.map(row => [h(row.reason), String(row.total)]))}
-    ${table('Funil agora', ['Etapa', 'Oportunidades', 'Valor em proposta'], data.stages.map(row => [stageBadge(row.stage), String(row.total), money(row.value)]))}
   </div>`, user);
 }
 

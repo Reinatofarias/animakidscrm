@@ -290,7 +290,14 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.ok([200, 303].includes(whats.status));
   if (whats.status === 303) assert.match(whats.headers.get('location'), /^https:\/\/wa\.me\/\d+\?text=/);
   assert.equal((await one("SELECT stage FROM opportunities WHERE contact_name='Eva Whats'")).stage, 'new');
-  assert.match(await text('/crm/relatorios?inicio=2020-01-01', admin), /Relatórios|Relatório/);
+  const reportPage = await text('/crm/relatorios?from=2020-01-01', admin);
+  assert.match(reportPage, /Leads e fechamentos por mês/);
+  assert.match(reportPage, /<svg class="chart"/);
+  assert.match(reportPage, /href="\/crm\/relatorios\.pdf\?from=2020-01-01/);
+  const reportFile = await request('/crm/relatorios.pdf?from=2020-01-01', { headers: { Cookie: attendant } });
+  assert.equal(reportFile.status, 200);
+  assert.match(reportFile.headers.get('content-type'), /application\/pdf/);
+  assert.equal(Buffer.from(await reportFile.arrayBuffer()).subarray(0, 4).toString(), '%PDF');
   assert.equal((await request('/crm/exportar.csv', { headers: { Cookie: attendant } })).status, 403);
   const csv = await request('/crm/exportar.csv', { headers: { Cookie: admin } });
   assert.match(csv.headers.get('content-type'), /text\/csv/);
@@ -315,6 +322,33 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.equal((await post('/crm/equipe', { name: 'Nova Atendente', email: 'nova@example.test', password: 'curta', role: 'attendant' }, admin)).status, 422);
   assert.equal((await post('/crm/equipe', { name: 'Nova Atendente', email: 'nova@example.test', password: password, role: 'attendant' }, admin)).status, 303);
   assert.equal((await post('/crm/entrar', { email: 'nova@example.test', password })).status, 303);
+
+
+  // Exclusão de dados e senha pela Equipe
+  const nova = await one("SELECT id FROM users WHERE email='nova@example.test'");
+  assert.match(await text('/crm/equipe', admin), /Redefinir senha/);
+  assert.equal((await post('/crm/equipe', { action: 'password', id: String(nova.id), password: 'senha-redefinida-123' }, admin)).status, 303);
+  assert.equal((await post('/crm/entrar', { email: 'nova@example.test', password: 'senha-redefinida-123' })).status, 303);
+  assert.equal((await post('/crm/equipe', { action: 'delete', id: String(nova.id) }, admin)).status, 422);
+  const me = await one("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1");
+  assert.equal((await post('/crm/equipe', { action: 'delete', id: String(me.id), confirm: '1' }, admin)).status, 422);
+  assert.equal((await post('/crm/equipe', { action: 'delete', id: String(nova.id), confirm: '1' }, admin)).status, 303);
+  assert.equal(await one('SELECT id FROM users WHERE id=$1', [nova.id]), undefined);
+  assert.match(await text(`/crm/oportunidades/${eva.id}`, admin), /Excluir esta oportunidade/);
+  assert.equal((await post(`/crm/oportunidades/${eva.id}/excluir`, { confirm: '1' }, attendant)).status, 403);
+  assert.equal((await post(`/crm/oportunidades/${eva.id}/excluir`, {}, admin)).status, 422);
+  assert.equal((await post(`/crm/oportunidades/${eva.id}/excluir`, { confirm: '1' }, admin)).status, 303);
+  assert.equal(await one('SELECT id FROM opportunities WHERE id=$1', [eva.id]), undefined);
+  assert.match(await text('/crm?excluido=1', admin), /Excluído com sucesso/);
+  const paid = await one("SELECT o.contact_id, e.id AS entry FROM finance_entries e JOIN opportunities o ON o.id=e.opportunity_id LIMIT 1");
+  assert.ok(paid);
+  {
+    assert.equal((await post(`/crm/clientes/${paid.contact_id}/excluir`, { confirm: '1' }, admin)).status, 303);
+    assert.equal(await one('SELECT id FROM contacts WHERE id=$1', [paid.contact_id]), undefined);
+    assert.equal((await one('SELECT opportunity_id FROM finance_entries WHERE id=$1', [paid.entry])).opportunity_id, null);
+  }
+  const fixed = await one("SELECT id FROM forms WHERE slug='orcamento'");
+  assert.equal((await post(`/crm/paginas/${fixed.id}/excluir`, { confirm: '1' }, admin)).status, 422);
 
   assert.equal((await post('/crm/sair', {}, admin)).status, 303);
   assert.equal((await request('/crm', { headers: { Cookie: admin } })).status, 303);

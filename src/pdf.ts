@@ -142,3 +142,129 @@ export async function imageTermPdf(lead: Row) {
   footer(w);
   return w.doc.save();
 }
+
+const blue = rgb(59 / 255, 91 / 255, 219 / 255);
+const soft = rgb(.93, .94, .96);
+
+type ReportData = {
+  from: string; to: string; leads: number; confirmed: number; revenue: number; lost: number; conversion: number; income: number; expense: number;
+  sources: Row[]; forms: Row[]; reasons: Row[]; months: Row[]; stages: Row[];
+};
+type Labels = { month: (value: string) => string; stage: (value: string) => string; source: (value: unknown) => string; axisMoney: (cents: number) => string };
+
+export async function reportPdf(data: ReportData, labels: Labels) {
+  const now = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }).format(new Date());
+  const w = await start('Relatório comercial', `De ${brDate(data.from)} a ${brDate(data.to)} · gerado em ${now}`);
+  const width = A4[0] - margin * 2;
+  const pct = (value: number) => (value * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
+  const cash = (cents: unknown) => w.safe(money(cents));
+  const heading = (title: string, need = 40) => { w.ensure(need); w.space(6); w.text(title, { size: 13, font: w.bold }); w.space(4); };
+
+  // Números principais em 3 colunas x 2 linhas.
+  const kpis: [string, string][] = [
+    ['Leads no período', String(data.leads)], ['Eventos fechados', String(data.confirmed)], ['Taxa de fechamento', pct(data.conversion)],
+    ['Valor fechado', money(data.revenue)], ['Ticket médio', data.confirmed ? money(Math.round(data.revenue / data.confirmed)) : '-'], ['Perdidos', String(data.lost)]
+  ];
+  const boxW = (width - 16) / 3, boxH = 50;
+  w.ensure(boxH * 2 + 20);
+  kpis.forEach(([label, value], index) => {
+    const x = margin + (index % 3) * (boxW + 8), y = w.y - Math.floor(index / 3) * (boxH + 8) - boxH;
+    w.page.drawRectangle({ x, y, width: boxW, height: boxH, color: rgb(.97, .975, 1), borderColor: line, borderWidth: 1 });
+    w.page.drawText(w.safe(label), { x: x + 10, y: y + boxH - 17, size: 9, font: w.regular, color: gray });
+    w.page.drawText(w.safe(value, w.bold), { x: x + 10, y: y + 11, size: 15, font: w.bold, color: navy });
+  });
+  w.y -= boxH * 2 + 18;
+
+  /** Colunas agrupadas: duas séries, eixo com 0, metade e teto. */
+  const columns = (title: string, rows: number[][], names: [string, string], axis: (value: number) => string, valueLabels: boolean) => {
+    const H = 150;
+    heading(title, H + 70);
+    // legenda
+    let lx = margin;
+    names.forEach((name, i) => {
+      w.page.drawRectangle({ x: lx, y: w.y - 9, width: 9, height: 9, color: i ? pink : blue });
+      w.page.drawText(w.safe(name), { x: lx + 13, y: w.y - 8.5, size: 9, font: w.regular, color: navy });
+      lx += 13 + w.regular.widthOfTextAtSize(name, 9) + 16;
+    });
+    w.y -= 20;
+    const left = margin + 52, plotW = width - 52, base = w.y - H, top = w.y;
+    const highest = Math.max(0, ...rows.flat());
+    const power = highest > 0 ? 10 ** Math.floor(Math.log10(highest)) : 1;
+    const max = highest > 0 ? [1, 2, 2.5, 5, 10].map(step => step * power).find(step => step >= highest)! : 1;
+    for (const tick of [0, max / 2, max]) {
+      const y = base + (tick / max) * H;
+      w.page.drawLine({ start: { x: left, y }, end: { x: left + plotW, y }, thickness: tick ? .5 : 1, color: tick ? soft : gray });
+      const text = w.safe(axis(tick));
+      if (text) w.page.drawText(text, { x: left - 6 - w.regular.widthOfTextAtSize(text, 8), y: y - 3, size: 8, font: w.regular, color: gray });
+    }
+    const slot = plotW / Math.max(1, rows.length), barW = Math.min(22, (slot * .72 - 2) / 2);
+    rows.forEach((values, index) => {
+      const x0 = left + slot * index + (slot - (barW * 2 + 2)) / 2;
+      values.forEach((value, s) => {
+        const h = (value / max) * H;
+        const x = x0 + s * (barW + 2);
+        if (h > 0) w.page.drawRectangle({ x, y: base, width: barW, height: h, color: s ? pink : blue });
+        if (valueLabels && value > 0) {
+          const label = String(value);
+          w.page.drawText(label, { x: x + barW / 2 - w.bold.widthOfTextAtSize(label, 7.5) / 2, y: base + h + 3, size: 7.5, font: w.bold, color: navy });
+        }
+      });
+      if ((rows.length - 1 - index) % Math.ceil(rows.length / 8)) return;
+      const label = w.safe(labels.month(String(data.months[index].month)));
+      w.page.drawText(label, { x: left + slot * index + slot / 2 - w.regular.widthOfTextAtSize(label, 8) / 2, y: base - 12, size: 8, font: w.regular, color: gray });
+    });
+    w.y = top - H - 24;
+  };
+
+  /** Barras horizontais de uma série. */
+  const bars = (title: string, rows: { label: string; value: number; note: string }[]) => {
+    heading(title, Math.min(rows.length, 4) * 18 + 40);
+    if (!rows.length) { w.text('Sem dados no período.', { size: 10, color: gray }); return; }
+    const labelW = 130, noteW = 140, barMax = width - labelW - noteW - 16;
+    const max = Math.max(1, ...rows.map(row => row.value));
+    for (const row of rows) {
+      w.ensure(18);
+      const y = w.y - 12;
+      const label = w.safe(row.label);
+      let shown = label;
+      while (shown.length > 3 && w.regular.widthOfTextAtSize(shown, 9.5) > labelW - 6) shown = shown.slice(0, -2);
+      w.page.drawText(shown === label ? label : shown + '...', { x: margin, y, size: 9.5, font: w.regular, color: navy });
+      w.page.drawRectangle({ x: margin + labelW, y: y - 1, width: barMax, height: 9, color: soft });
+      if (row.value > 0) w.page.drawRectangle({ x: margin + labelW, y: y - 1, width: Math.max(3, row.value / max * barMax), height: 9, color: blue });
+      const note = w.safe(`${row.value}${row.note ? '  ' + row.note : ''}`);
+      w.page.drawText(note, { x: margin + labelW + barMax + 10, y, size: 9.5, font: w.bold, color: navy });
+      w.y -= 18;
+    }
+  };
+
+  /** Tabela simples com colunas de largura fixa. */
+  const table = (title: string, head: string[], rows: string[][], widths: number[]) => {
+    heading(title, 60);
+    if (!rows.length) { w.text('Sem dados no período.', { size: 10, color: gray }); return; }
+    const draw = (cells: string[], font: PDFFont, color = navy) => {
+      w.ensure(18);
+      let x = margin;
+      cells.forEach((cell, i) => {
+        let text = w.safe(cell, font);
+        while (text.length > 3 && font.widthOfTextAtSize(text, 9.5) > widths[i] * width - 6) text = text.slice(0, -2);
+        w.page.drawText(text, { x, y: w.y - 11, size: 9.5, font, color });
+        x += widths[i] * width;
+      });
+      w.y -= 16;
+      w.page.drawLine({ start: { x: margin, y: w.y + 2 }, end: { x: margin + width, y: w.y + 2 }, thickness: .5, color: line });
+    };
+    draw(head, w.bold, gray);
+    for (const row of rows) draw(row, w.regular);
+  };
+
+  columns('Leads e fechamentos por mês', data.months.map(row => [Number(row.leads), Number(row.confirmed)]), ['Leads', 'Fechados'], value => Number.isInteger(value) ? String(value) : '', true);
+  w.text('Fechados: leads que chegaram no mês e hoje estão como evento confirmado.', { size: 8.5, color: gray });
+  columns('Entradas e saídas por mês', data.months.map(row => [Number(row.income), Number(row.expense)]), ['Entradas', 'Saídas'], labels.axisMoney, false);
+  w.text(`No período: entradas ${cash(data.income)}, saídas ${cash(data.expense)}, saldo ${cash(data.income - data.expense)}.`, { size: 9, color: gray });
+  bars('De onde vêm os clientes', data.sources.map(row => ({ label: labels.source(row.source), value: Number(row.leads), note: `${row.confirmed} fechados` })));
+  bars('Funil agora', data.stages.map(row => ({ label: labels.stage(String(row.stage)), value: Number(row.total), note: Number(row.value) ? money(row.value) : '' })));
+  table('Por página de captura', ['Página', 'Leads', 'Fechados', 'Valor'], data.forms.map(row => [String(row.name || '-'), String(row.leads), String(row.confirmed), money(row.revenue)]), [.46, .16, .16, .22]);
+  table('Motivos de perda', ['Motivo', 'Quantidade'], data.reasons.map(row => [String(row.reason || '-'), String(row.total)]), [.7, .3]);
+  footer(w);
+  return w.doc.save();
+}

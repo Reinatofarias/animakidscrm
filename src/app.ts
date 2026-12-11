@@ -10,10 +10,12 @@ import { addBirthday, createClient, getClient, listClients, removeBirthday, upda
 import { canEdit, capture, createEvent, getLead, moveLead, selectLead, stages, updateLead, validDate } from './crm.ts';
 import type { Fields } from './crm.ts';
 import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
-import { account, agenda, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
+import { account, agenda, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
-import { imageTermPdf, proposalPdf } from './pdf.ts';
+import { imageTermPdf, proposalPdf, reportPdf } from './pdf.ts';
+import { monthShort } from './charts.ts';
+import { deleteClient, deleteForm, deleteLead, deleteLink, deleteUser } from './erase.ts';
 import { defaultSlug, FormError, formFromFields, getForm, getFormBySlug, listForms, saveForm } from './forms.ts';
 import { destination, getLink, linkByCode, linkBySlug, linkFromFields, linkPath, saveLink } from './links.ts';
 
@@ -147,6 +149,10 @@ function toCsv(rows: Record<string, unknown>[]) {
   return '\uFEFF' + [header.join(';'), ...lines].join('\r\n');
 }
 
+/** Depois de uma exclusão, mostra o aviso logo abaixo do título da tela. */
+const deletedNotice = (page: string, url: URL) => url.searchParams.get('excluido') === '1'
+  ? page.replace(/(<header class="page-head">[\s\S]*?<\/header>)/, '$1<p class="notice" role="status">Excluído com sucesso.</p>') : page;
+
 async function getReport(params: URLSearchParams) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
   const defaultFrom = new Date(Date.now() - 89 * 86_400_000).toISOString().slice(0, 10);
@@ -163,17 +169,23 @@ async function getReport(params: URLSearchParams) {
     db.all(`SELECT f.name, count(*) AS leads, count(*) FILTER (WHERE o.stage='confirmed') AS confirmed, coalesce(sum(o.proposal_cents) FILTER (WHERE o.stage='confirmed'),0) AS revenue
       FROM opportunities o LEFT JOIN forms f ON f.id=o.form_id WHERE ${period} GROUP BY f.name ORDER BY 2 DESC`, from, to),
     db.all(`SELECT lost_reason AS reason, count(*) AS total FROM opportunities o WHERE stage='lost' AND ${period} GROUP BY 1 ORDER BY 2 DESC LIMIT 10`, from, to),
-    db.all(`SELECT to_char(m, 'MM/YYYY') AS label, (SELECT count(*) FROM opportunities o WHERE date_trunc('month', o.created_at AT TIME ZONE 'America/Sao_Paulo') = m) AS leads,
-      (SELECT count(*) FROM opportunities o WHERE o.stage='confirmed' AND date_trunc('month', o.created_at AT TIME ZONE 'America/Sao_Paulo') = m) AS confirmed
-      FROM generate_series(date_trunc('month', (now() AT TIME ZONE 'America/Sao_Paulo')) - interval '5 months', date_trunc('month', (now() AT TIME ZONE 'America/Sao_Paulo')), interval '1 month') AS m ORDER BY m`),
+    db.all(`WITH span AS (SELECT generate_series(greatest(date_trunc('month', ?::date), date_trunc('month', ?::date) - interval '11 months'), date_trunc('month', ?::date), interval '1 month')::date AS m)
+      SELECT to_char(m, 'YYYY-MM') AS month,
+        (SELECT count(*) FROM opportunities o WHERE date_trunc('month', o.created_at AT TIME ZONE 'America/Sao_Paulo')::date = m) AS leads,
+        (SELECT count(*) FROM opportunities o WHERE o.stage='confirmed' AND date_trunc('month', o.created_at AT TIME ZONE 'America/Sao_Paulo')::date = m) AS confirmed,
+        (SELECT coalesce(sum(amount_cents),0) FROM finance_entries e WHERE e.kind='in' AND date_trunc('month', e.paid_on)::date = m) AS income,
+        (SELECT coalesce(sum(amount_cents),0) FROM finance_entries e WHERE e.kind='out' AND date_trunc('month', e.paid_on)::date = m) AS expense
+      FROM span ORDER BY m`, from, to, to),
     db.all(`SELECT stage, count(*) AS total, coalesce(sum(proposal_cents),0) AS value FROM opportunities GROUP BY stage`)
   ]);
   const leads = Number(summary?.leads ?? 0);
+  const money = await db.get(`SELECT coalesce(sum(amount_cents) FILTER (WHERE kind='in'),0) AS income, coalesce(sum(amount_cents) FILTER (WHERE kind='out'),0) AS expense FROM finance_entries WHERE paid_on BETWEEN ?::date AND ?::date`, from, to);
   const confirmedInPeriod = Number((await db.get(`SELECT count(*) AS total FROM opportunities o WHERE o.stage='confirmed' AND ${period}`, from, to))?.total ?? 0);
   const order = Object.keys(stages);
   return {
     from, to, leads, lost: Number(summary?.lost ?? 0), confirmed: Number(closed?.confirmed ?? 0), revenue: Number(closed?.revenue ?? 0),
     conversion: leads ? confirmedInPeriod / leads : 0, sources, forms, reasons, months,
+    income: Number(money?.income ?? 0), expense: Number(money?.expense ?? 0),
     stages: order.map(stage => stageRows.find(row => row.stage === stage) || { stage, total: 0, value: 0 })
   };
 }
@@ -329,7 +341,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     }
     if (method === 'GET' && path === '/crm') {
       const { rows, totals } = await getDashboard(url.searchParams);
-      return html(res, await dashboard(user, url.searchParams, rows, totals, url.searchParams.get('view') === 'lista'));
+      return html(res, deletedNotice(await dashboard(user, url.searchParams, rows, totals, url.searchParams.get('view') === 'lista'), url));
     }
     if (method === 'GET' && path === '/crm/menu') return html(res, menu(user));
     if (path === '/crm/conta') {
@@ -361,6 +373,12 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       return redirect(res, '/crm/celular?teste=1');
     }
     if (method === 'GET' && path === '/crm/relatorios') return html(res, reports(user, await getReport(url.searchParams)));
+    if (method === 'GET' && path === '/crm/relatorios.pdf') {
+      const data = await getReport(url.searchParams);
+      const bytes = await reportPdf(data, { month: monthShort, stage: value => stages[value as keyof typeof stages] ?? value, source: sourceName, axisMoney: moneyAxis });
+      res.setHeader('Content-Disposition', `attachment; filename="relatorio-${data.from}-a-${data.to}.pdf"`);
+      return res.writeHead(200, { 'Content-Type': 'application/pdf' }).end(Buffer.from(bytes));
+    }
     if (method === 'GET' && path === '/crm/exportar.csv') {
       if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem exportar.');
       const { rows } = await getDashboard(url.searchParams, 10_000);
@@ -439,7 +457,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     }
     if (method === 'GET' && path === '/crm/clientes') {
       const q = url.searchParams.get('q') || '';
-      return html(res, clientsPage(user, await listClients(q), await upcomingBirthdays(60), q));
+      return html(res, deletedNotice(clientsPage(user, await listClients(q), await upcomingBirthdays(60), q), url));
     }
     if (path === '/crm/clientes/novo') {
       if (method === 'GET') return html(res, newClientPage(user));
@@ -453,6 +471,14 @@ async function route(req: IncomingMessage, res: ServerResponse) {
           return html(res, newClientPage(user, fields, { message: error.message, field: error.field }), 422);
         }
       }
+    }
+    const erase = path.match(/^\/crm\/(oportunidades|clientes)\/([1-9][0-9]{0,14})\/excluir$/);
+    if (erase && method === 'POST') {
+      if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem excluir dados.');
+      if ((await form(req)).confirm !== '1') throw httpError(422, 'Marque a confirmação para excluir.');
+      if (erase[1] === 'oportunidades') { await deleteLead(Number(erase[2])); return redirect(res, '/crm?excluido=1'); }
+      await deleteClient(Number(erase[2]));
+      return redirect(res, '/crm/clientes?excluido=1');
     }
     const clientMatch = path.match(/^\/crm\/clientes\/([1-9][0-9]{0,14})(\/aniversarios(?:\/apagar)?)?$/);
     if (clientMatch) {
@@ -560,8 +586,8 @@ async function admin(req: IncomingMessage, res: ServerResponse, url: URL, user: 
   const path = url.pathname;
   const method = req.method;
   const saved = url.searchParams.get('salvo') === '1';
-  if (method === 'GET' && path === '/crm/paginas') return html(res, pages(user, await listForms(), origin));
-  if (method === 'GET' && path === '/crm/links') return html(res, await linksPage(user, origin));
+  if (method === 'GET' && path === '/crm/paginas') return html(res, deletedNotice(pages(user, await listForms(), origin), url));
+  if (method === 'GET' && path === '/crm/links') return html(res, deletedNotice(await linksPage(user, origin), url));
   if (path === '/crm/equipe') {
     const list = () => db.all('SELECT id,name,email,role,active FROM users ORDER BY active DESC, name');
     if (method === 'GET') return html(res, team(user, await list(), undefined, undefined, saved));
@@ -572,6 +598,17 @@ async function admin(req: IncomingMessage, res: ServerResponse, url: URL, user: 
         if (!validPassword(fields.password)) return html(res, team(user, await list(), undefined, { message: 'Use uma senha com pelo menos 12 caracteres.' }), 422);
         if (!Number.isSafeInteger(target) || !await db.get('SELECT 1 FROM users WHERE id=?', target)) throw httpError(404, 'Pessoa não encontrada.');
         await setPassword(target, fields.password);
+        return redirect(res, '/crm/equipe?salvo=1');
+      }
+      if (fields.action === 'delete') {
+        if (fields.confirm !== '1') return html(res, team(user, await list(), undefined, { message: 'Marque a confirmação para excluir.' }), 422);
+        try {
+          await deleteUser(Number(fields.id), user.id);
+        } catch (error) {
+          const issue = error as Issue;
+          if (issue.status !== 422) throw error;
+          return html(res, team(user, await list(), undefined, { message: issue.message }), 422);
+        }
         return redirect(res, '/crm/equipe?salvo=1');
       }
       if (fields.action === 'toggle') {
@@ -588,6 +625,13 @@ async function admin(req: IncomingMessage, res: ServerResponse, url: URL, user: 
       if (!created) return html(res, team(user, await list(), fields, { message: 'Já existe um acesso com esse e-mail.', field: 'email' }), 422);
       return redirect(res, '/crm/equipe?salvo=1');
     }
+  }
+  const removal = path.match(/^\/crm\/(paginas|links)\/([1-9][0-9]{0,9})\/excluir$/);
+  if (removal && method === 'POST') {
+    if ((await form(req)).confirm !== '1') throw httpError(422, 'Marque a confirmação para excluir.');
+    if (removal[1] === 'paginas') { await deleteForm(Number(removal[2])); return redirect(res, '/crm/paginas?excluido=1'); }
+    await deleteLink(Number(removal[2]));
+    return redirect(res, '/crm/links?excluido=1');
   }
   const pageMatch = path.match(/^\/crm\/paginas\/(nova|[1-9][0-9]{0,9})$/);
   if (pageMatch) {
