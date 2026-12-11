@@ -809,3 +809,39 @@ a.cal-num:hover { background: #F2F4F7; }
   .presentation.mobile-only { display: block; }
 }
 .thanks-puff { display: block; width: 9rem; aspect-ratio: 9 / 16; object-fit: cover; margin: 0 auto .5rem; border-radius: 1.25rem; background: #fff; }
+
+/* ---------- Financeiro ---------- */
+.finance-card h2, .month-nav h2 { display: flex; align-items: center; gap: .5rem; }
+.finance-card h2 .icon { color: var(--green-deep, #2E8B34); }
+.ic-wallet .icon { color: #34D399; }
+.money-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .5rem; margin-bottom: .9rem; }
+.money-row > div { padding: .6rem .75rem; border-radius: .6rem; background: #F9FAFB; border: 1px solid var(--c-border); }
+.money-row small { display: block; font-size: .72rem; color: var(--c-muted); }
+.money-row strong { font-size: 1.05rem; }
+.money-row .ok { background: #ECFDF3; border-color: #ABEFC6; }
+.money-row .warn { background: #FFFAEB; border-color: #FEDF89; }
+.ledger { list-style: none; margin: 0; padding: 0; display: grid; }
+.ledger li { display: grid; grid-template-columns: 5.5rem 1fr auto auto; align-items: center; gap: .75rem; padding: .6rem 0; border-bottom: 1px solid var(--c-border); }
+.ledger li:last-child { border-bottom: 0; }
+.ledger-date { font-size: .8rem; color: var(--c-muted); font-variant-numeric: tabular-nums; }
+.ledger-main small { display: block; color: var(--c-muted); font-size: .78rem; }
+.ledger-value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger .is-in .ledger-value { color: #067647; }
+.ledger .is-out .ledger-value { color: #B42318; }
+.ledger form { margin: 0; }
+.ledger .icon-button.small { width: 1.8rem; height: 1.8rem; font-size: 1.1rem; color: var(--c-muted); }
+.receivable li { grid-template-columns: 5.5rem 1fr auto; }
+.receivable li.late .ledger-date { color: #B42318; font-weight: 600; }
+.add-entry { margin-top: .75rem; border-top: 1px dashed var(--c-border); padding-top: .75rem; }
+.add-entry summary { cursor: pointer; display: inline-flex; align-items: center; gap: .35rem; font-weight: 600; color: var(--c-text); }
+.entry-form { margin-top: .75rem; }
+.month-nav { margin: 0 0 .25rem; }
+.negative { color: #B42318 !important; }
+.category-list { display: grid; grid-template-columns: 1fr auto; gap: .4rem 1rem; margin: 0; }
+.category-list dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.category-list .pos { color: #067647; } .category-list .neg { color: #B42318; }
+@media (max-width: 720px) {
+  .ledger li { grid-template-columns: 1fr auto auto; }
+  .ledger-date { grid-column: 1 / -1; margin-bottom: -.5rem; }
+  .receivable li { grid-template-columns: 1fr auto; }
+}

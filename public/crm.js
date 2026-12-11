@@ -134,3 +134,12 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { s
   });
   refresh().catch(() => {});
 })();
+
+// Lançamento financeiro: ao trocar Recebimento/Despesa, a categoria acompanha.
+document.querySelectorAll('.entry-form').forEach(form => {
+  const select = form.querySelector('select[name="category"]');
+  form.querySelectorAll('input[name="kind"]').forEach(radio => radio.addEventListener('change', () => {
+    const group = select?.querySelector(`optgroup[label="${radio.value === 'in' ? 'Recebimento' : 'Despesa'}"]`);
+    if (group && !group.contains(select.selectedOptions[0])) select.value = group.querySelector('option').value;
+  }));
+});

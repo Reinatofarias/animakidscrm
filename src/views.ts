@@ -8,6 +8,8 @@ import type { Row } from './db.ts';
 import { choiceTypes, defaultSlug, fixedSlugs, formOptions, pagePath, questionTypes, themes } from './forms.ts';
 import type { CaptureForm, Question } from './forms.ts';
 import { channels, linkPath, listLinks, sourceReport } from './links.ts';
+import { entriesOf, expenseCategories, incomeCategories, methods } from './finance.ts';
+import type { financeMonth } from './finance.ts';
 import { defaultFormConfig } from './defaults.ts';
 import type { TrackedLink } from './links.ts';
 
@@ -46,6 +48,7 @@ const icons: Record<string, string> = {
   download: '<path d="M12 4v11m-5-5 5 5 5-5"/><path d="M4 20h16"/>',
   phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  wallet: '<path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M16 13.5h2"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/>'
 };
@@ -80,12 +83,12 @@ const invalid = (error: { field?: string } | undefined, key: string) =>
 
 type NavItem = [href: string, label: string, iconName: string, adminOnly: boolean];
 const navGroups: [string, NavItem[]][] = [
-  ['Comercial', [['/crm', 'Funil', 'kanban', false], ['/crm?view=lista', 'Lista', 'list', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/relatorios', 'Relatórios', 'trend', false]]],
+  ['Comercial', [['/crm', 'Funil', 'kanban', false], ['/crm?view=lista', 'Lista', 'list', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/financeiro', 'Financeiro', 'wallet', false], ['/crm/relatorios', 'Relatórios', 'trend', false]]],
   ['Captação', [['/crm/paginas', 'Páginas', 'layout', true], ['/crm/links', 'Links', 'link', true]]],
   ['Ajustes', [['/crm/equipe', 'Equipe', 'users', true], ['/crm/ajustes', 'Modelo de proposta', 'edit', true], ['/crm/celular', 'Celular e avisos', 'phone', false], ['/crm/conta', 'Minha conta', 'lock', false]]]
 ];
 const sectionOf: Record<string, string> = {
-  'Funil': '/crm', 'Oportunidade': '/crm', 'Lista': '/crm?view=lista', 'Agenda': '/crm/agenda', 'Novo evento': '/crm/agenda', 'Relatórios': '/crm/relatorios', 'Páginas de captura': '/crm/paginas', 'Editar página': '/crm/paginas',
+  'Funil': '/crm', 'Oportunidade': '/crm', 'Lista': '/crm?view=lista', 'Agenda': '/crm/agenda', 'Novo evento': '/crm/agenda', 'Relatórios': '/crm/relatorios', 'Financeiro': '/crm/financeiro', 'Páginas de captura': '/crm/paginas', 'Editar página': '/crm/paginas',
   'Nova página': '/crm/paginas', 'Links': '/crm/links', 'Link': '/crm/links', 'Novo link': '/crm/links', 'Equipe': '/crm/equipe', 'Modelo de proposta': '/crm/ajustes', 'Minha conta': '/crm/conta', 'Celular e avisos': '/crm/celular', 'Menu': '/crm/menu'
 };
 const tabItems: NavItem[] = [['/crm', 'Funil', 'kanban', false], ['/crm?view=lista', 'Lista', 'list', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/relatorios', 'Relatórios', 'trend', false], ['/crm/menu', 'Menu', 'menu', false]];
@@ -397,6 +400,7 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
   };
   const campaign = Object.entries(json<Record<string, string>>(row.campaign, {})).map(([key, item]) => `<dt>${h(campaignLabels[key] || key)}</dt><dd>${h(item)}</dd>`).join('');
   const answers = json<{ label: string; value: string }[]>(row.answers, []).map(item => `<dt>${h(item.label)}</dt><dd class="preserve">${h(item.value)}</dd>`).join('');
+  const entries = await entriesOf(Number(row.id));
   const history = await db.all('SELECT h.*, u.name FROM history h LEFT JOIN users u ON u.id=h.user_id WHERE h.opportunity_id=? ORDER BY h.id DESC', row.id);
   const origin = row.origin === '/' ? 'Site (página inicial)' : 'Página ' + row.origin;
   const editor = `<form class="card fields sticky" method="post" action="/crm/oportunidades/${row.id}"><h2>Atualizar atendimento</h2>
@@ -415,11 +419,82 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
     `<a class="button button-ghost" href="/crm/oportunidades/${row.id}/proposta.pdf" download>${icon('download')} Proposta PDF</a><a class="button button-whats" href="${whatsLink(row, user)}" target="_blank" rel="noopener noreferrer">${icon('chat')} WhatsApp</a>`, ['/crm', 'Funil'])}${alert(error)}
   <div class="detail-grid"><div class="stack">
     <section class="card"><h2>Contato e evento</h2><dl><dt>WhatsApp</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">${h(phoneLabel(row.phone))}</a></dd><dt>Tipo</dt><dd>${h(row.event_type || '—')}</dd><dt>Data</dt><dd>${date(row.event_date)}</dd><dt>Responsável</dt><dd>${h(row.owner || 'Sem responsável')}</dd><dt>Proposta</dt><dd>${money(row.proposal_cents)}</dd><dt>Próximo retorno</dt><dd>${row.follow_up ? date(row.follow_up) : '—'}</dd>${row.lost_reason ? `<dt>Motivo da perda</dt><dd>${h(row.lost_reason)}</dd>` : ''}<dt>Observações</dt><dd class="preserve">${h(row.notes || '—')}</dd><dt>Uso de imagem</dt><dd>${row.image_consent ? `Autorizado${row.image_consent_at ? ' em ' + timestamp(row.image_consent_at) : ''}` : 'Não autorizado'} · <a href="/crm/oportunidades/${row.id}/termo-imagem.pdf" download>Termo para assinatura (PDF)</a></dd></dl></section>
+    ${financeCard(user, row, entries)}
     ${answers ? `<section class="card"><h2>Respostas da página</h2><dl>${answers}</dl></section>` : ''}
     <section class="card"><h2>De onde veio</h2><dl><dt>Página</dt><dd>${h(row.form_name || '—')}</dd>${row.link_name ? `<dt>Link</dt><dd>${h(row.link_name)}</dd>` : ''}<dt>Endereço</dt><dd>${h(origin)}</dd></dl>
       ${campaign ? `<details class="tech"><summary>Detalhes técnicos (UTM)</summary><dl>${campaign}</dl></details>` : ''}</section>
     <section class="card"><h2>Histórico</h2><ol class="timeline">${history.map(item => `<li><small>${timestamp(item.created_at)} · ${h(item.name || 'Formulário do site')}</small><p class="preserve">${h(item.detail)}</p></li>`).join('')}</ol></section></div>
   ${canEdit(user, row) ? editor : '<p class="card">Somente o responsável e os administradores podem editar esta oportunidade.</p>'}</div>`, user);
+}
+
+const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+
+/** Formulário de lançamento (recebimento ou despesa). */
+function entryForm(action: string, values: Record<string, string> = {}, error?: FieldIssue, compact = false) {
+  const kind = values.kind || 'in';
+  values = { ...values, category: values.category || (kind === 'out' ? expenseCategories[0] : incomeCategories[0]) };
+  return `<form class="fields entry-form${compact ? ' compact' : ''}" method="post" action="${action}">
+    ${error ? alert(error.message) : ''}
+    <fieldset class="choice-row"><legend>Tipo</legend>
+      <label class="check"><input type="radio" name="kind" value="in"${kind === 'in' ? ' checked' : ''}> Recebimento</label>
+      <label class="check"><input type="radio" name="kind" value="out"${kind === 'out' ? ' checked' : ''}> Despesa</label></fieldset>
+    <div class="pair"><label>Valor (R$)<input name="amount" inputmode="decimal" maxlength="14" required placeholder="300,00" value="${h(values.amount)}"${invalid(error, 'amount')}></label>
+    <label>Data<input name="paid_on" type="date" required value="${h(values.paid_on || todayIso())}"${invalid(error, 'paid_on')}></label></div>
+    <div class="pair"><label>Categoria<select name="category"><optgroup label="Recebimento">${incomeCategories.map(item => option(item, item, values.category)).join('')}</optgroup><optgroup label="Despesa">${expenseCategories.map(item => option(item, item, values.category)).join('')}</optgroup></select></label>
+    <label>Forma<select name="method"><option value="">—</option>${methods.map(item => option(item, item, values.method)).join('')}</select></label></div>
+    <label>Descrição <span class="optional">(opcional)</span><input name="description" maxlength="300" value="${h(values.description)}"${invalid(error, 'description')}></label>
+    <button class="button button-primary">${icon('plus')} Lançar</button></form>`;
+}
+
+const entryRows = (entries: Row[], user: User, back: string, showEvent = false) => entries.length ? `<ul class="ledger">${entries.map(item => `<li class="${item.kind === 'in' ? 'is-in' : 'is-out'}">
+    <span class="ledger-date">${date(item.paid_on)}</span>
+    <span class="ledger-main"><strong>${h(item.category)}</strong>${showEvent && item.contact_name ? ` · <a href="/crm/oportunidades/${item.opportunity_id}">${h(item.contact_name)}</a>` : ''}<small>${[item.method, item.description].filter(Boolean).map(h).join(' · ')}</small></span>
+    <span class="ledger-value">${item.kind === 'in' ? '+' : '−'} ${money(item.amount_cents)}</span>
+    ${user.role === 'admin' || Number(item.user_id) === user.id ? `<form method="post" action="/crm/financeiro/apagar"><input type="hidden" name="id" value="${h(item.id)}"><input type="hidden" name="back" value="${h(back)}"><button class="icon-button small" title="Apagar lançamento" aria-label="Apagar lançamento">×</button></form>` : ''}
+  </li>`).join('')}</ul>` : '<p class="muted">Nenhum lançamento ainda.</p>';
+
+/** Card Financeiro na ficha: valor combinado, recebido, saldo e lançamentos. */
+function financeCard(user: User, row: Lead, entries: Row[]) {
+  const received = entries.filter(item => item.kind === 'in').reduce((sum, item) => sum + Number(item.amount_cents), 0);
+  const spent = entries.filter(item => item.kind === 'out').reduce((sum, item) => sum + Number(item.amount_cents), 0);
+  const total = row.proposal_cents == null ? null : Number(row.proposal_cents);
+  const due = total == null ? null : Math.max(total - received, 0);
+  const path = `/crm/oportunidades/${row.id}`;
+  return `<section class="card finance-card" id="financeiro"><h2>${icon('wallet')} Financeiro</h2>
+    <div class="money-row"><div><small>Valor combinado</small><strong>${total == null ? '—' : money(total)}</strong></div>
+      <div class="ok"><small>Recebido</small><strong>${money(received)}</strong></div>
+      <div class="${due ? 'warn' : 'ok'}"><small>Falta receber</small><strong>${due == null ? '—' : money(due)}</strong></div>
+      ${spent ? `<div><small>Despesas do evento</small><strong>${money(spent)}</strong></div><div><small>Lucro</small><strong>${money(received - spent)}</strong></div>` : ''}</div>
+    ${total == null ? '<p class="muted small-note">Informe o valor da proposta para ver quanto falta receber.</p>' : ''}
+    ${entryRows(entries, user, path + '#financeiro')}
+    ${canEdit(user, row) ? `<details class="add-entry"${entries.length ? '' : ' open'}><summary>${icon('plus')} Lançar recebimento ou despesa</summary>${entryForm(path + '/financeiro', {}, undefined, true)}</details>` : ''}
+  </section>`;
+}
+
+/** Tela Financeiro: resumo do mês, a receber e lançamentos. */
+export function financePage(user: User, month: string, data: Awaited<ReturnType<typeof financeMonth>>, message = '', values?: Record<string, string>, error?: FieldIssue) {
+  const balance = data.income - data.expense;
+  const base = '/crm/financeiro?mes=';
+  const today = todayIso();
+  return layout('Financeiro', `${pageHead('Financeiro', 'Recebimentos, despesas e o que falta receber dos eventos confirmados.', user.role === 'admin' ? `<a class="button button-ghost" href="/crm/financeiro/exportar.csv?mes=${month}" download>${icon('download')} Planilha do mês</a>` : '')}
+  ${message ? `<p class="notice" role="status">${h(message)}</p>` : ''}
+  <div class="cal-head month-nav"><a class="button button-ghost small" href="${base + shiftMonth(month, -1)}" aria-label="Mês anterior">‹</a><h2>${h(monthLabel(month))}</h2><a class="button button-ghost small" href="${base + shiftMonth(month, 1)}" aria-label="Próximo mês">›</a>${month !== today.slice(0, 7) ? '<a class="button button-ghost small" href="/crm/financeiro">Mês atual</a>' : ''}</div>
+  <div class="kpis wide finance-kpis">
+    <div class="kpi"><small>Recebido no mês</small><strong>${money(data.income)}</strong></div>
+    <div class="kpi"><small>Despesas no mês</small><strong>${money(data.expense)}</strong></div>
+    <div class="kpi"><small>Saldo do mês</small><strong class="${balance < 0 ? 'negative' : ''}">${money(balance)}</strong></div>
+    <div class="kpi"><small>Falta receber (todos os eventos)</small><strong>${money(data.due)}</strong></div>
+  </div>
+  <div class="split"><div class="stack">
+    <section class="card"><h2>A receber</h2>${data.open.length ? `<ul class="ledger receivable">${data.open.map(row => `<li class="${String(row.event_date) < today ? 'late' : ''}">
+      <span class="ledger-date">${date(row.event_date)}</span>
+      <span class="ledger-main"><a class="strong-link" href="/crm/oportunidades/${row.id}#financeiro">${h(row.contact_name)}</a><small>${h(row.event_type || 'Evento')}${row.city ? ' · ' + h(row.city) : ''} · recebido ${money(row.received)} de ${money(row.proposal_cents)}</small></span>
+      <span class="ledger-value">${money(row.due)}</span></li>`).join('')}</ul>` : '<p class="muted">Nenhum valor pendente nos eventos confirmados.</p>'}</section>
+    <section class="card"><h2>Lançamentos do mês</h2>${entryRows(data.entries, user, base + month, true)}</section>
+  </div><div class="stack">
+    ${user.role === 'admin' ? `<section class="card"><h2>Lançamento geral</h2><p class="muted small-note">Para gastos que não são de um evento (manutenção, marketing…). Pagamentos de clientes lance na ficha do evento.</p>${entryForm('/crm/financeiro', values || { kind: 'out', paid_on: month === today.slice(0, 7) ? today : month + '-01' }, error)}</section>` : ''}
+    ${data.byCategory.length ? `<section class="card"><h2>Por categoria</h2><dl class="category-list">${data.byCategory.map(item => `<dt>${h(item.category)}</dt><dd class="${item.kind === 'in' ? 'pos' : 'neg'}">${item.kind === 'in' ? '+' : '−'} ${money(item.total)}</dd>`).join('')}</dl></section>` : ''}
+  </div></div>`, user);
 }
 
 export type AgendaView = { list: boolean; month: string; today: string; message?: string };

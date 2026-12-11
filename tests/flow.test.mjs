@@ -165,6 +165,23 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.match(april, /cal-event is-pending[^>]*>\s*<strong>Davi Reserva/);
   assert.match(april, /2 confirmados/);
 
+  // Financeiro: sinal e despesa na ficha, resumo do mês e a receber
+  const carlaPath = '/crm/oportunidades/' + carla.id;
+  assert.equal((await post(carlaPath + '/financeiro', { kind: 'in', amount: 'abc', paid_on: '2027-03-10', category: 'Sinal' }, attendant)).status, 422);
+  assert.equal((await post(carlaPath + '/financeiro', { kind: 'in', amount: '300', paid_on: '2027-03-10', category: 'Sinal', method: 'Pix' }, attendant)).status, 303);
+  assert.equal((await post(carlaPath + '/financeiro', { kind: 'out', amount: '80,50', paid_on: '2027-03-12', category: 'Combustível' }, attendant)).status, 303);
+  const carlaPage = (await text(carlaPath, attendant)).replaceAll('\u00a0', ' ');
+  for (const expected of ['Falta receber', 'R$ 600,00', 'R$ 300,00', 'Combustível', 'Recebido R$ 300,00 · Sinal · Pix']) assert.ok(carlaPage.includes(expected), 'Financeiro sem ' + expected);
+  const finance = (await text('/crm/financeiro?mes=2027-03', admin)).replaceAll('\u00a0', ' ');
+  for (const expected of ['Recebido no mês', 'R$ 300,00', 'R$ 80,50', 'R$ 219,50', 'Carla Agenda']) assert.ok(finance.includes(expected), 'Resumo sem ' + expected);
+  assert.equal((await post('/crm/financeiro', { kind: 'out', amount: '50', paid_on: '2027-03-15', category: 'Marketing' }, attendant)).status, 403);
+  assert.equal((await post('/crm/financeiro', { kind: 'out', amount: '50', paid_on: '2027-03-15', category: 'Marketing' }, admin)).status, 303);
+  const financeCsv = await request('/crm/financeiro/exportar.csv?mes=2027-03', { headers: { Cookie: admin } });
+  assert.match(await financeCsv.text(), /Marketing;-50,00/);
+  const entryId = (await one("SELECT id FROM finance_entries WHERE category='Combustível'")).id;
+  assert.equal((await post('/crm/financeiro/apagar', { id: String(entryId), back: carlaPath + '#financeiro' }, admin)).status, 303);
+  assert.equal((await one('SELECT count(*)::int AS total FROM finance_entries')).total, 2);
+
   // Celular e avisos
   const phone = await text('/crm/celular', attendant);
   assert.match(phone, /Instalar no celular/);

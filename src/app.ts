@@ -5,10 +5,11 @@ import { brand, config } from './config.ts';
 import { db, fold } from './db.ts';
 import { allowLogin, authenticate, checkPassword, clearLogin, createReset, currentUser, endSession, hashPassword, newSession, resetUser, setPassword, validAccount, validPassword } from './auth.ts';
 import type { User } from './auth.ts';
-import { capture, createEvent, getLead, moveLead, selectLead, stages, updateLead, validDate } from './crm.ts';
+import { addEntry, financeMonth, removeEntry } from './finance.ts';
+import { canEdit, capture, createEvent, getLead, moveLead, selectLead, stages, updateLead, validDate } from './crm.ts';
 import type { Fields } from './crm.ts';
 import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
-import { account, agenda, alert, dashboard, detail, eventForm, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
+import { account, agenda, alert, dashboard, detail, eventForm, financePage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
 import { imageTermPdf, proposalPdf } from './pdf.ts';
@@ -434,6 +435,56 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (['/crm/paginas', '/crm/links', '/crm/equipe'].some(prefix => path === prefix || path.startsWith(prefix + '/'))) {
       if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem acessar esta área.');
       return admin(req, res, url, user, origin);
+    }
+    if (path === '/crm/financeiro') {
+      const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+      const asked = url.searchParams.get('mes') || '';
+      const month = /^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? asked : todayIso.slice(0, 7);
+      if (method === 'GET') return html(res, financePage(user, month, await financeMonth(month), url.searchParams.has('salvo') ? 'Lançamento salvo.' : url.searchParams.has('apagado') ? 'Lançamento apagado.' : ''));
+      if (method === 'POST') {
+        if (user.role !== 'admin') throw httpError(403, 'Somente administradores fazem lançamentos gerais.');
+        const fields = await form(req);
+        try {
+          await addEntry(fields, user, null);
+        } catch (error) {
+          if (!(error instanceof FormError)) throw error;
+          const target = validDate(fields.paid_on || '') ? fields.paid_on.slice(0, 7) : month;
+          return html(res, financePage(user, target, await financeMonth(target), '', fields, { message: error.message, field: error.field }), 422);
+        }
+        return redirect(res, '/crm/financeiro?mes=' + fields.paid_on.slice(0, 7) + '&salvo=1');
+      }
+    }
+    if (method === 'POST' && path === '/crm/financeiro/apagar') {
+      const fields = await form(req);
+      const removed = await removeEntry(Number(fields.id), user);
+      if (!removed) throw httpError(404, 'Lançamento não encontrado.');
+      const back = fields.back || '';
+      return redirect(res, /^\/crm\/(financeiro\?mes=20\d{2}-\d{2}|oportunidades\/\d+#financeiro)$/.test(back) ? (back.includes('#') ? back.replace('#', '?apagado=1#') : back + '&apagado=1') : '/crm/financeiro?apagado=1');
+    }
+    if (method === 'GET' && path === '/crm/financeiro/exportar.csv') {
+      if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem exportar.');
+      const month = /^20\d{2}-(0[1-9]|1[0-2])$/.test(url.searchParams.get('mes') || '') ? url.searchParams.get('mes')! : new Date().toISOString().slice(0, 7);
+      const { entries } = await financeMonth(month);
+      const header = ['Data', 'Tipo', 'Categoria', 'Valor', 'Forma', 'Cliente', 'Data do evento', 'Descrição'];
+      const lines = entries.map(row => [String(row.paid_on).split('-').reverse().join('/'), row.kind === 'in' ? 'Recebimento' : 'Despesa', row.category,
+        (Number(row.amount_cents) / 100 * (row.kind === 'in' ? 1 : -1)).toFixed(2).replace('.', ','), row.method, row.contact_name || '', row.event_date ? String(row.event_date).split('-').reverse().join('/') : '', row.description].map((cell, index) => index === 3 ? cell : csvCell(cell)).join(';'));
+      res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="financeiro-${month}.csv"` });
+      return res.end('\ufeff' + [header.join(';'), ...lines].join('\r\n'));
+    }
+    const financeMatch = path.match(/^\/crm\/oportunidades\/([1-9][0-9]{0,14})\/financeiro$/);
+    if (financeMatch && method === 'POST') {
+      const id = Number(financeMatch[1]);
+      const lead = await getLead(id);
+      if (!lead) throw httpError(404, 'Oportunidade não encontrada.');
+      if (!canEdit(user, lead)) throw httpError(403, 'Somente o responsável ou um administrador pode lançar neste evento.');
+      const fields = await form(req);
+      try {
+        await addEntry(fields, user, id);
+      } catch (error) {
+        if (!(error instanceof FormError)) throw error;
+        return html(res, await detail(user, lead, undefined, error.message), 422);
+      }
+      return redirect(res, `/crm/oportunidades/${id}#financeiro`);
     }
     const match = path.match(/^\/crm\/oportunidades\/([1-9][0-9]{0,14})$/);
     if (match) {
