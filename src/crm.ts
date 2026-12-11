@@ -49,6 +49,7 @@ export async function capture(fields: Fields, form: CaptureForm) {
   const link = fields.l ? await linkByCode(fields.l) : undefined;
   const campaign = JSON.stringify(Object.fromEntries(attributionKeys.filter(key => key !== 'l' && fields[key]).map(key => [key, fields[key].slice(0, 250)])));
   const consent = fields.image_consent === '1';
+  const birthday = config.birthday?.enabled ? readBirthday(fields) : null;
   return await transaction(async tx => {
     // A mesma tentativa de envio (request_id) nunca cria duas oportunidades, mesmo com cliques simultâneos.
     if (await tx.get('SELECT 1 FROM opportunities WHERE request_id=?', request_id.toLowerCase())) return null;
@@ -60,8 +61,23 @@ export async function capture(fields: Fields, form: CaptureForm) {
     if (!created) return null;
     await tx.run('INSERT INTO history (opportunity_id,kind,detail) VALUES (?,?,?)', created.id, 'stage:new', stages.new + ' · ' + form.name);
     if (consent) await tx.run('INSERT INTO history (opportunity_id,kind,detail) VALUES (?,?,?)', created.id, 'consent', 'Autorizou o uso de imagem no formulário');
+    if (birthday) {
+      await tx.run('INSERT INTO birthdays (contact_id,name,birth_date,opportunity_id,consent_at) VALUES (?,?,?,?,now()) ON CONFLICT DO NOTHING', contact.id, birthday.name, birthday.date, created.id);
+      await tx.run('INSERT INTO history (opportunity_id,kind,detail) VALUES (?,?,?)', created.id, 'birthday', `Aniversário de ${birthday.name}: ${birthday.date.split('-').reverse().join('/')} (com autorização)`);
+    }
     return { id: Number(created.id), name, phone: normalized, city, date: undecided ? '' : date, type, form: form.name, link: link?.name || '', source: fields.utm_source || '' };
   });
+}
+
+/** Aniversário opcional do formulário: só é guardado com nome, data válida e autorização. */
+export function readBirthday(fields: Fields) {
+  const name = (fields.birthday_name || '').trim().split(/\s+/)[0] || '';
+  const date = fields.birthday_date || '';
+  if (!name && !date) return null;
+  if (!name || name.length > 40) throw new FormError('Informe o primeiro nome do aniversariante, ou deixe o aniversário em branco.', 'birthday_name');
+  if (!validDate(date) || date < '1920-01-01' || date > new Date().toISOString().slice(0, 10)) throw new FormError('Informe a data de nascimento, ou deixe o aniversário em branco.', 'birthday_date');
+  if (fields.birthday_consent !== '1') throw new FormError('Para guardar o aniversário, marque a autorização. Se preferir, deixe nome e data em branco.', 'birthday_consent');
+  return { name: name.charAt(0).toUpperCase() + name.slice(1), date };
 }
 
 export const selectLead = 'SELECT o.*, c.phone, u.name AS owner, f.name AS form_name, f.slug AS form_slug, lk.name AS link_name FROM opportunities o JOIN contacts c ON c.id=o.contact_id LEFT JOIN users u ON u.id=o.owner_id LEFT JOIN forms f ON f.id=o.form_id LEFT JOIN links lk ON lk.id=o.link_id';

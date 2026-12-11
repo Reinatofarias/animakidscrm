@@ -6,10 +6,11 @@ import { db, fold } from './db.ts';
 import { allowLogin, authenticate, checkPassword, clearLogin, createReset, currentUser, endSession, hashPassword, newSession, resetUser, setPassword, validAccount, validPassword } from './auth.ts';
 import type { User } from './auth.ts';
 import { addEntry, financeMonth, removeEntry } from './finance.ts';
+import { addBirthday, createClient, getClient, listClients, removeBirthday, updateClient, upcomingBirthdays } from './clients.ts';
 import { canEdit, capture, createEvent, getLead, moveLead, selectLead, stages, updateLead, validDate } from './crm.ts';
 import type { Fields } from './crm.ts';
 import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
-import { account, agenda, alert, dashboard, detail, eventForm, financePage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
+import { account, agenda, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
 import { imageTermPdf, proposalPdf } from './pdf.ts';
@@ -435,6 +436,49 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (['/crm/paginas', '/crm/links', '/crm/equipe'].some(prefix => path === prefix || path.startsWith(prefix + '/'))) {
       if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem acessar esta área.');
       return admin(req, res, url, user, origin);
+    }
+    if (method === 'GET' && path === '/crm/clientes') {
+      const q = url.searchParams.get('q') || '';
+      return html(res, clientsPage(user, await listClients(q), await upcomingBirthdays(60), q));
+    }
+    if (path === '/crm/clientes/novo') {
+      if (method === 'GET') return html(res, newClientPage(user));
+      if (method === 'POST') {
+        const fields = await form(req);
+        try {
+          const id = await createClient(fields);
+          return redirect(res, `/crm/clientes/${id}?salvo=1`);
+        } catch (error) {
+          if (!(error instanceof FormError)) throw error;
+          return html(res, newClientPage(user, fields, { message: error.message, field: error.field }), 422);
+        }
+      }
+    }
+    const clientMatch = path.match(/^\/crm\/clientes\/([1-9][0-9]{0,14})(\/aniversarios(?:\/apagar)?)?$/);
+    if (clientMatch) {
+      const id = Number(clientMatch[1]);
+      const data = await getClient(id);
+      if (!data) throw httpError(404, 'Cliente não encontrado.');
+      const base = `/crm/clientes/${id}`;
+      if (method === 'GET' && !clientMatch[2]) return html(res, clientPage(user, data, url.searchParams.has('salvo') ? 'Dados salvos.' : url.searchParams.has('aniversario') ? 'Aniversário salvo.' : ''));
+      if (method === 'POST') {
+        const fields = await form(req);
+        if (clientMatch[2] === '/aniversarios/apagar') {
+          await removeBirthday(id, Number(fields.id));
+          return redirect(res, base);
+        }
+        try {
+          if (clientMatch[2] === '/aniversarios') {
+            await addBirthday(id, fields, user);
+            return redirect(res, base + '?aniversario=1');
+          }
+          await updateClient(id, fields);
+          return redirect(res, base + '?salvo=1');
+        } catch (error) {
+          if (!(error instanceof FormError)) throw error;
+          return html(res, clientPage(user, data, '', { message: error.message, field: error.field }, fields), 422);
+        }
+      }
     }
     if (path === '/crm/financeiro') {
       const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());

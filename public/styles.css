@@ -845,3 +845,25 @@ a.cal-num:hover { background: #F2F4F7; }
   .ledger-date { grid-column: 1 / -1; margin-bottom: -.5rem; }
   .receivable li { grid-template-columns: 1fr auto; }
 }
+
+/* ---------- Clientes e aniversários ---------- */
+.ic-heart .icon { color: #FF7AB6; }
+.search-row { display: flex; gap: .5rem; padding: .6rem; }
+.search-row input { flex: 1; min-width: 0; }
+.client-row .row-main { display: grid; gap: .1rem; min-width: 0; }
+.client-row .row-main .muted { font-size: .82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.birthdays li { grid-template-columns: 4.6rem 1fr auto auto; }
+.bday-badge { display: grid; place-items: center; padding: .35rem .2rem; border-radius: .6rem; background: #FDF2FA; color: #C11574; font-size: .68rem; font-weight: 600; line-height: 1.2; text-align: center; }
+.bday-badge strong { font-size: .95rem; color: #9E165F; }
+.birthdays .soon .bday-badge { background: #FF5C93; color: #fff; }
+.birthdays .soon .bday-badge strong { color: #fff; }
+.card h2 .icon { vertical-align: -3px; }
+.birthday-field { border: 1px dashed #F9A8D4; border-radius: 1rem; padding: .9rem 1rem 1rem; background: #FFF7FB; }
+.birthday-field legend { padding: 0 .35rem; font-weight: 600; }
+.birthday-field .hint { margin: 0 0 .6rem; font-size: .85rem; }
+.button.small { min-height: 2rem; padding: .25rem .7rem; font-size: .8rem; }
+@media (max-width: 720px) {
+  .birthdays li { grid-template-columns: 4.2rem 1fr auto; }
+  .birthdays li .button { grid-column: 2 / 3; justify-self: start; }
+  .client-row .row-stat:last-child { display: none; }
+}

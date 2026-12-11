@@ -19,6 +19,7 @@ export type FormConfig = {
   date: { enabled: boolean; required: boolean; label: string };
   type: { enabled: boolean; required: boolean; label: string; options: string[] };
   notes: { enabled: boolean; label: string };
+  birthday?: { enabled: boolean; label: string };
   questions: Question[];
 };
 export type CaptureForm = {
@@ -30,6 +31,7 @@ export type Theme = keyof typeof themes;
 export const defaultSlug = 'orcamento';
 /** Páginas usadas pelo próprio site: o endereço não muda e elas não podem ser pausadas. */
 export const fixedSlugs = ['orcamento', 'whatsapp'];
+export const birthdayLabel = 'Quer um lembrete no próximo aniversário?';
 export const choiceTypes: QuestionType[] = ['radio', 'select', 'checkboxes'];
 
 export class FormError extends Error {
@@ -95,6 +97,7 @@ export async function formFromFields(fields: Record<string, string>, current?: C
     date: { enabled: fields.date_enabled === '1', required: fields.date_required === '1', label: text(fields, 'date_label', 'Pergunta da data', 2, 120) },
     type: { enabled: fields.type_enabled === '1', required: fields.type_required === '1', label: text(fields, 'type_label', 'Pergunta do tipo de evento', 2, 120), options: typeOptions },
     notes: { enabled: fields.notes_enabled === '1', label: text(fields, 'notes_label', 'Pergunta das observações', 2, 120) },
+    birthday: { enabled: fields.birthday_enabled === '1', label: (fields.birthday_label || '').trim().slice(0, 120) || birthdayLabel },
     questions: []
   };
   if (config.type.enabled && (typeOptions.length < 2 || typeOptions.length > 20 || typeOptions.some(item => item.length > 80))) {

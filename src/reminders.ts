@@ -1,5 +1,6 @@
 import { db } from './db.ts';
 import { pushEnabled, sendPush } from './push.ts';
+import { upcomingBirthdays } from './clients.ts';
 
 const zone = 'America/Sao_Paulo';
 const isoDay = (date: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
@@ -32,6 +33,20 @@ export async function runReminders(now = new Date()) {
         tag: key
       });
     }
+  }
+  // Aniversários de clientes: 30 dias antes (hora de oferecer a festa), 7 dias antes e no dia.
+  for (const item of await upcomingBirthdays(30, today)) {
+    if (![30, 7, 0].includes(item.days)) continue;
+    const key = `birthday:${item.id}:${item.next}:${item.days}`;
+    if (!await db.run('INSERT INTO push_log (key) VALUES (?) ON CONFLICT DO NOTHING', key)) continue;
+    events++;
+    const when = item.days === 0 ? 'Hoje é' : `Em ${item.days} dias é`;
+    sent += await sendPush({
+      title: `🎂 ${when} aniversário de ${item.name}`,
+      body: `${item.contact_name} · ${brDate(item.next)}. ${item.days >= 30 ? 'Bom momento para oferecer a próxima festa.' : 'Toque para mandar uma mensagem.'}`,
+      url: `/crm/clientes/${item.contact_id}`,
+      tag: key
+    });
   }
   await db.run("DELETE FROM push_log WHERE sent_at < now() - interval '60 days'");
   return { sent, events };

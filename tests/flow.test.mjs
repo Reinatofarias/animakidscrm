@@ -182,6 +182,28 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.equal((await post('/crm/financeiro/apagar', { id: String(entryId), back: carlaPath + '#financeiro' }, admin)).status, 303);
   assert.equal((await one('SELECT count(*)::int AS total FROM finance_entries')).total, 2);
 
+  // Clientes e aniversários
+  assert.match(await text('/orcamento'), /Primeiro nome do aniversariante/);
+  const bdayBase = { ...hidden(await text('/orcamento')), name: 'Gabi Mãe', phone: '69 95555-4444', city: 'Cacoal', date: '2027-05-01', type: 'Aniversário infantil', birthday_name: 'Lucas Silva', birthday_date: '2020-01-20' };
+  const noConsent = await post('/orcamento', bdayBase);
+  assert.equal(noConsent.status, 422);
+  assert.match(await noConsent.text(), /marque a autorização/);
+  assert.equal((await post('/orcamento', { ...bdayBase, ...hidden(await text('/orcamento')), birthday_consent: '1' })).status, 200);
+  const bday = await one("SELECT b.*, c.name AS contact FROM birthdays b JOIN contacts c ON c.id=b.contact_id WHERE b.name='Lucas'");
+  assert.equal(bday.contact, 'Gabi Mãe');
+  assert.ok(bday.consent_at);
+  const clients = await text('/crm/clientes?q=gabi', attendant);
+  assert.match(clients, /Gabi Mãe/);
+  assert.match(clients, /Lucas 20\/01/);
+  const clientPath = '/crm/clientes/' + bday.contact_id;
+  assert.match(await text(clientPath, attendant), /Lucas/);
+  assert.equal((await post(clientPath + '/aniversarios', { birthday_name: 'Ana', birthday_date: '2022-02-10' }, attendant)).status, 422);
+  assert.equal((await post(clientPath + '/aniversarios', { birthday_name: 'Ana', birthday_date: '2022-02-10', birthday_consent: '1' }, attendant)).status, 303);
+  assert.equal((await post(clientPath, { name: 'Gabriela Mãe', phone: '69 95555-4444', email: 'x' }, attendant)).status, 422);
+  assert.equal((await post(clientPath, { name: 'Gabriela Mãe', phone: '69 95555-4444', email: 'gabi@example.test', notes: 'Indicação' }, attendant)).status, 303);
+  assert.equal((await post('/crm/clientes/novo', { name: 'Hugo Novo', phone: '69 94444-3333' }, attendant)).status, 303);
+  assert.equal((await post('/crm/clientes/novo', { name: 'Hugo Dois', phone: '69 94444-3333' }, attendant)).status, 422);
+
   // Celular e avisos
   const phone = await text('/crm/celular', attendant);
   assert.match(phone, /Instalar no celular/);
