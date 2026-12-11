@@ -239,7 +239,7 @@ function questionInput(question: Question, values: Values, error?: FieldIssue) {
   return `<div class="field"><label for="${key}">${label}</label>${help}${control}${fieldError(error, key)}</div>`;
 }
 
-const presentation = (cls: string) => `<figure class="presentation ${cls}"><video src="/media/vsl-puff-vertical.mp4" poster="/media/vsl-puff-vertical.webp" controls playsinline preload="none" aria-label="Vídeo de apresentação da carretinha"></video><figcaption>${icon('star')} Veja como é a carretinha (48 s)</figcaption></figure>`;
+const presentation = (cls: string) => `<figure class="presentation ${cls}"><video src="/media/vsl-puff-vertical.mp4?v=2" poster="/media/vsl-puff-vertical.webp?v=2" controls playsinline preload="none" aria-label="Vídeo de apresentação da carretinha"></video><figcaption>${icon('star')} Veja como é a carretinha (37 s, com som)</figcaption></figure>`;
 
 export function quote(form: CaptureForm, values: Values, error?: FieldIssue) {
   const { config: setup } = form;
