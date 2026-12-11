@@ -239,7 +239,7 @@ function questionInput(question: Question, values: Values, error?: FieldIssue) {
   return `<div class="field"><label for="${key}">${label}</label>${help}${control}${fieldError(error, key)}</div>`;
 }
 
-const presentation = (cls: string) => `<figure class="presentation ${cls}"><video src="/media/apresentacao-vertical.mp4" poster="/media/apresentacao-vertical.webp" controls playsinline preload="none" aria-label="Vídeo de apresentação da carretinha"></video><figcaption>${icon('star')} Veja como é a carretinha (39 s)</figcaption></figure>`;
+const presentation = (cls: string) => `<figure class="presentation ${cls}"><video src="/media/vsl-puff-vertical.mp4" poster="/media/vsl-puff-vertical.webp" controls playsinline preload="none" aria-label="Vídeo de apresentação da carretinha"></video><figcaption>${icon('star')} Veja como é a carretinha (48 s)</figcaption></figure>`;
 
 export function quote(form: CaptureForm, values: Values, error?: FieldIssue) {
   const { config: setup } = form;
@@ -283,7 +283,7 @@ export function quoteStart(form: CaptureForm, params: URLSearchParams) {
 
 export function thanks(form: CaptureForm) {
   return layout('Pedido recebido', `<section class="capture scene done">${scene}<div class="wrap narrow"><div class="form-card thanks"><div class="rainbow" aria-hidden="true"></div><div class="form-body center">
-    <span class="done-icon">${icon('check')}</span><h1 class="display small dark">Pedido recebido!</h1><p class="lead dark">${h(form.success_message)}</p>
+    ${clip('vinheta-puff-vertical', 'Puff, o mascote da Anima Kids Festa, acenando', 'thanks-puff')}<h1 class="display small dark">Pedido recebido!</h1><p class="lead dark">${h(form.success_message)}</p>
     ${brand.whatsapp ? `<a class="button button-whats button-lg" href="${wa(brand.whatsapp)}?text=${encodeURIComponent('Olá! Acabei de pedir um orçamento pelo site da Anima Kids Festa.')}">${icon('chat')} Falar agora no WhatsApp</a>` : ''}
     <p><a href="/">Voltar à página inicial</a></p></div></div></div></section>`, undefined, 'public', '/orcamento', form.theme);
 }

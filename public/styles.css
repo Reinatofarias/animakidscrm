@@ -808,3 +808,4 @@ a.cal-num:hover { background: #F2F4F7; }
   .presentation.desktop-only { display: none; }
   .presentation.mobile-only { display: block; }
 }
+.thanks-puff { display: block; width: 9rem; aspect-ratio: 9 / 16; object-fit: cover; margin: 0 auto .5rem; border-radius: 1.25rem; background: #fff; }
