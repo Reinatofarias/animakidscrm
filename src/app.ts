@@ -12,7 +12,7 @@ import { canEdit, capture, owners, createEvent, getLead, moveLead, selectLead, s
 import type { Fields } from './crm.ts';
 import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
 import { getOverview } from './overview.ts';
-import { account, agenda, overview, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
+import { account, agenda, overview, configPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
 import { imageTermPdf, proposalPdf, reportPdf } from './pdf.ts';
@@ -382,8 +382,8 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       if ([...url.searchParams.keys()].some(key => key !== 'excluido')) return redirect(res, '/crm/funil' + url.search);
       const today = todayIso();
       await syncBirthdayAlerts(today);
-      const [data, alerts, people] = await Promise.all([getOverview(today), openBirthdayAlerts(today), user.role === 'admin' ? owners() : []]);
-      return html(res, deletedNotice(overview(user, data, alerts, today, people), url));
+      const [data, alerts, people, settings] = await Promise.all([getOverview(today), openBirthdayAlerts(today), user.role === 'admin' ? owners() : [], getSettings()]);
+      return html(res, deletedNotice(overview(user, data, alerts, today, people, settings), url));
     }
     if (method === 'GET' && path === '/crm/funil') {
       const { rows, totals } = await getDashboard(url.searchParams);
@@ -431,6 +431,15 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       const stamp = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
       res.setHeader('Content-Disposition', `attachment; filename="leads-anima-kids-${stamp}.csv"`);
       return res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8' }).end(toCsv(rows));
+    }
+    if (path === '/crm/configuracoes') {
+      if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem acessar esta área.');
+      if (method === 'GET') return html(res, configPage(user, await getSettings(), url.searchParams.get('salvo') === '1'));
+      if (method === 'POST') {
+        const fields = await form(req);
+        const problem = await saveSettings(fields);
+        return problem ? html(res, configPage(user, { ...await getSettings(), ...fields }, false, problem), 422) : redirect(res, '/crm/configuracoes?salvo=1');
+      }
     }
     if (path === '/crm/ajustes') {
       if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem acessar esta área.');

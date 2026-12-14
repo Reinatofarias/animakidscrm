@@ -14,6 +14,8 @@ import { birthdayMessage } from './clients.ts';
 import type { getClient, UpcomingBirthday } from './clients.ts';
 import type { financeMonth } from './finance.ts';
 import { defaultFormConfig } from './defaults.ts';
+import { fillMessage, getSettings, settingDefaults as settingDefaultsView } from './settings.ts';
+import type { Settings } from './settings.ts';
 import { barList, columnChart, monthShort } from './charts.ts';
 import type { TrackedLink } from './links.ts';
 import type { Overview } from './overview.ts';
@@ -61,6 +63,8 @@ const icons: Record<string, string> = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6M12 2v3"/>',
   logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/>'
 };
 /** Área de exclusão: fechada por padrão e exige marcar a confirmação antes de excluir. */
@@ -107,16 +111,16 @@ type NavItem = [href: string, label: string, iconName: string, adminOnly: boolea
 const navGroups: [string, NavItem[]][] = [
   ['Comercial', [['/crm', 'Painel', 'home', false], ['/crm/funil', 'Funil', 'kanban', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/clientes', 'Clientes', 'heart', false], ['/crm/financeiro', 'Financeiro', 'wallet', false], ['/crm/relatorios', 'Relatórios', 'trend', false]]],
   ['Captação', [['/crm/paginas', 'Páginas', 'layout', true], ['/crm/links', 'Links', 'link', true]]],
-  ['Ajustes', [['/crm/equipe', 'Equipe', 'users', true], ['/crm/ajustes', 'Modelo de proposta', 'edit', true], ['/crm/celular', 'Celular e avisos', 'phone', false], ['/crm/conta', 'Minha conta', 'lock', false]]]
+  ['Ajustes', [['/crm/equipe', 'Equipe', 'users', true], ['/crm/ajustes', 'Modelo de proposta', 'edit', true], ['/crm/configuracoes', 'Configurações', 'gear', true], ['/crm/celular', 'Celular e avisos', 'phone', false], ['/crm/conta', 'Minha conta', 'lock', false]]]
 ];
 const sectionOf: Record<string, string> = {
   'Painel': '/crm', 'Funil': '/crm/funil', 'Oportunidade': '/crm/funil', 'Lista': '/crm/funil', 'Agenda': '/crm/agenda', 'Novo evento': '/crm/agenda', 'Relatórios': '/crm/relatorios', 'Financeiro': '/crm/financeiro', 'Clientes': '/crm/clientes', 'Cliente': '/crm/clientes', 'Novo cliente': '/crm/clientes', 'Páginas de captura': '/crm/paginas', 'Editar página': '/crm/paginas',
-  'Nova página': '/crm/paginas', 'Links': '/crm/links', 'Link': '/crm/links', 'Novo link': '/crm/links', 'Equipe': '/crm/equipe', 'Modelo de proposta': '/crm/ajustes', 'Minha conta': '/crm/conta', 'Celular e avisos': '/crm/celular', 'Menu': '/crm/menu'
+  'Nova página': '/crm/paginas', 'Links': '/crm/links', 'Link': '/crm/links', 'Novo link': '/crm/links', 'Equipe': '/crm/equipe', 'Modelo de proposta': '/crm/ajustes', 'Minha conta': '/crm/conta', 'Celular e avisos': '/crm/celular', 'Menu': '/crm/menu', 'Configurações': '/crm/configuracoes'
 };
 /** Cor de cada área do CRM (cores da marca): aparece no título, no menu e nos destaques da tela. */
 const moduleTone: Record<string, string> = {
   '/crm': 'navy', '/crm/funil': 'pink', '/crm/agenda': 'orange', '/crm/clientes': 'purple', '/crm/financeiro': 'green', '/crm/relatorios': 'sky',
-  '/crm/paginas': 'pink', '/crm/links': 'sky', '/crm/equipe': 'purple', '/crm/ajustes': 'orange', '/crm/celular': 'green', '/crm/conta': 'navy', '/crm/menu': 'navy'
+  '/crm/paginas': 'pink', '/crm/links': 'sky', '/crm/equipe': 'purple', '/crm/ajustes': 'orange', '/crm/celular': 'green', '/crm/conta': 'navy', '/crm/menu': 'navy', '/crm/configuracoes': 'sky'
 };
 const tabItems: NavItem[] = [['/crm', 'Painel', 'home', false], ['/crm/funil', 'Funil', 'kanban', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/clientes', 'Clientes', 'heart', false], ['/crm/menu', 'Menu', 'menu', false]];
 const navLink = ([href, label, name]: NavItem, cls: string, active: string) =>
@@ -508,18 +512,22 @@ export async function dashboard(user: User, params: URLSearchParams, rows: Lead[
 }
 
 /** Painel: a primeira tela. O mês em números, o que fazer hoje e o que vem pela frente. */
-export function overview(user: User, data: Overview, alerts: Row[], todayIso: string, people: Named[] = []) {
+export function overview(user: User, data: Overview, alerts: Row[], todayIso: string, people: Named[] = [], settings: Settings = settingDefaultsView) {
   const longDate = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(todayIso + 'T12:00:00Z'));
   const first = String(user.name).split(/\s+/)[0];
   const delta = data.leads - data.leadsBefore;
   const kpi = statTile;
   const leadRow = (row: Lead, extra: string) => `<li><a class="item-row" href="/crm/oportunidades/${row.id}"><span class="avatar" aria-hidden="true">${h(initials(row.contact_name))}</span>
     <span class="item-main"><strong>${h(row.contact_name)}</strong><small>${extra}</small></span>${stageBadge(row.stage)}</a></li>`;
-  const todo = data.followUps.length ? `<ul class="item-list">${data.followUps.map(row => leadRow(row, `${String(row.follow_up).slice(0, 10) < todayIso ? '<span class="late-text">Atrasado desde ' + date(row.follow_up) + '</span>' : 'Retorno hoje'} · ${h(row.owner || 'Sem responsável')}`)).join('')}</ul>`
+  const todo = data.followUps.length ? `<ul class="item-list">${data.followUps.map(row => { const message = leadMessages(row, user, settings).find(item => item.key === suggestedKey(row))!; return `<li class="with-action">${leadRow(row, `${String(row.follow_up).slice(0, 10) < todayIso ? '<span class="late-text">Atrasado desde ' + date(row.follow_up) + '</span>' : 'Retorno hoje'} · ${h(row.owner || 'Sem responsável')}`).replace(/^<li>|<\/li>$/g, '')}<a class="wa-mini" href="${message.url}" target="_blank" rel="noopener noreferrer" title="${h(message.label)} no WhatsApp" aria-label="${h(message.label)} no WhatsApp: ${h(row.contact_name)}">${icon('chat')}</a></li>`; }).join('')}</ul>`
     : `<p class="empty-state">${icon('check')} Nenhum retorno pendente. Bom trabalho!</p>`;
   const events = data.nextEvents.length ? `<ul class="item-list">${data.nextEvents.map(row => `<li><a class="item-row" href="/crm/oportunidades/${row.id}"><span class="date-chip${row.stage === 'confirmed' ? '' : ' is-pending'}"><strong>${String(row.event_date).slice(8, 10)}</strong>${h(new Intl.DateTimeFormat('pt-BR', { month: 'short', timeZone: 'UTC' }).format(new Date(row.event_date + 'T12:00:00Z')).replace('.', ''))}</span>
     <span class="item-main"><strong>${h(row.contact_name)}</strong><small>${h(row.event_type || 'Evento')}${row.stage === 'confirmed' ? '' : ' · a confirmar'}</small></span>${row.proposal_cents != null ? `<span class="item-value">${money(row.proposal_cents)}</span>` : ''}</a></li>`).join('')}</ul>`
     : `<p class="empty-state">Nenhum evento marcado daqui para frente.</p>`;
+  const goalEvents = Number(settings.goal_events) || 0, goalMoney = (Number(settings.goal_revenue) || 0) * 100;
+  const step = (value: number, goal: number) => goal ? Math.min(100, Math.round(value / goal * 20) * 5) : 0;
+  const goals = goalEvents || goalMoney ? `<div class="goal">${goalEvents ? `<div class="goal-row"><span>Eventos confirmados</span><strong>${data.events} de ${goalEvents}</strong></div><div class="goal-bar"><span class="w${step(data.events, goalEvents)}"></span></div>` : ''}
+    ${goalMoney ? `<div class="goal-row"><span>Valor fechado</span><strong>${money(data.booked)} de ${money(goalMoney)}</strong></div><div class="goal-bar is-money"><span class="w${step(data.booked, goalMoney)}"></span></div>` : ''}</div>` : '';
   const open = Object.entries(stages).filter(([key]) => key !== 'lost');
   const most = Math.max(1, ...open.map(([key]) => data.byStage[key]?.total || 0));
   const pipeline = `<ul class="pipeline">${open.map(([key, label]) => { const item = data.byStage[key] || { total: 0, value: 0 }; return `<li><a href="/crm/funil?stage=${key}&amp;view=lista"><span class="pipe-label">${label}</span><span class="pipe-bar"><span class="pipe-fill pipe-${key} w${Math.round(item.total / most * 20) * 5}"></span></span><span class="pipe-num">${item.total}</span><span class="pipe-value">${item.value ? money(item.value) : ''}</span></a></li>`; }).join('')}</ul>`;
@@ -535,23 +543,40 @@ export function overview(user: User, data: Overview, alerts: Row[], todayIso: st
     <section class="panel"><header class="panel-head"><h2>${icon('clock')} Para fazer hoje ${data.late + data.today ? `<span class="count tone-late">${data.late + data.today}</span>` : ''}</h2><a class="link-quiet" href="/crm/funil?view=lista&amp;retorno=atrasado">Ver todos</a></header>${todo}
       ${data.unassigned ? `<a class="panel-foot" href="/crm/funil?owner=none">${icon('userx')} ${data.unassigned} ${data.unassigned === 1 ? 'oportunidade sem responsável' : 'oportunidades sem responsável'}</a>` : ''}</section>
     <section class="panel"><header class="panel-head"><h2>${icon('calendar')} Próximos eventos</h2><a class="link-quiet" href="/crm/agenda">Agenda</a></header>${events}</section>
-    <section class="panel"><header class="panel-head"><h2>${icon('kanban')} Funil agora</h2><a class="link-quiet" href="/crm/funil">Abrir</a></header>${pipeline}</section>
+    <section class="panel"><header class="panel-head"><h2>${icon('star')} Meta do mês e funil</h2>${user.role === 'admin' ? '<a class="link-quiet" href="/crm/configuracoes#metas">Ajustar metas</a>' : ''}</header>${goals}${pipeline}</section>
     <section class="panel"><header class="panel-head"><h2>${icon('star')} Chegaram por último</h2><a class="link-quiet" href="/crm/funil?view=lista">Lista</a></header>${data.latest.length ? `<ul class="item-list">${data.latest.map(row => leadRow(row, `${timestamp(row.created_at)} · ${h(row.link_name || row.form_name || 'Cadastro manual')}`)).join('')}</ul>` : '<p class="empty-state">Ainda não chegou nenhum contato.</p>'}</section>
   </div>
   ${birthdayPanel(alerts)}`, user);
 }
 
-/** Abre a conversa no WhatsApp com uma mensagem pronta para o cliente. */
-const whatsLink = (row: Lead, user: User) => {
-  const first = String(row.contact_name || '').split(/\s+/)[0];
-  const when = row.event_date ? ` para ${date(row.event_date)}` : '';
-  const where = '';
-  const text = `Olá, ${first}! Aqui é ${String(user.name).split(/\s+/)[0]}, da Anima Kids Festa. Recebemos seu pedido de orçamento${when}${where}. Posso te passar os detalhes da carretinha?`;
-  return wa(row.phone) + '?text=' + encodeURIComponent(text);
+/** Mensagens prontas do WhatsApp (Configurações > Mensagens), já com os dados do cliente. */
+export type MessageExtras = { link?: string; pix?: string; referral?: string };
+export const leadMessages = (row: Lead, user: User, settings: Settings, extras: MessageExtras = {}) => {
+  const total = row.proposal_cents == null ? null : Number(row.proposal_cents);
+  const values: Record<string, string> = {
+    cliente: String(row.contact_name || '').split(/\s+/)[0], atendente: String(row.owner || user.name).split(/\s+/)[0],
+    data: row.event_date ? date(row.event_date) : 'a data da festa', valor: total == null ? 'valor a combinar' : money(total),
+    sinal: total == null ? 'a combinar' : money(Math.round(total * Number(settings.deposit_percent) / 100)),
+    link: extras.link || '', pix: extras.pix || settings.pix_key || '', avaliacao: settings.google_review_url || '',
+    indicacao: extras.referral || '', premio: settings.referral_reward
+  };
+  const all: [string, string, keyof Settings][] = [['first', 'Primeiro contato', 'msg_first'], ['followup', 'Retorno', 'msg_followup'], ['proposal', 'Enviar proposta', 'msg_proposal'],
+    ['deposit', 'Cobrar o sinal', 'msg_deposit'], ['confirmed', 'Festa confirmada', 'msg_confirmed'], ['after', 'Pós-festa (avaliação)', 'msg_after'], ['referral', 'Indicação', 'msg_referral']];
+  return all.map(([key, label, setting]) => ({ key, label, url: wa(row.phone) + '?text=' + encodeURIComponent(fillMessage(settings[setting], values)) }));
+};
+/** Mensagem sugerida para a etapa em que o cliente está. */
+const suggestedKey = (row: Lead) => row.stage === 'new' ? 'first' : row.stage === 'confirmed' ? (String(row.event_date) < todayIso() ? 'after' : 'confirmed') : row.stage === 'proposal' || row.stage === 'negotiation' ? 'followup' : 'first';
+const whatsMenu = (row: Lead, user: User, settings: Settings, extras: MessageExtras = {}) => {
+  const list = leadMessages(row, user, settings, extras);
+  const best = list.find(item => item.key === suggestedKey(row))!;
+  return `<div class="split-button"><a class="button button-whats" href="${best.url}" target="_blank" rel="noopener noreferrer">${icon('chat')} ${h(best.label)}</a><details class="more-filters whats-menu"><summary class="button button-whats" aria-label="Outras mensagens">▾</summary><div class="popover menu-list">
+    <p class="menu-title">Mensagens prontas</p>${list.map(item => `<a href="${item.url}" target="_blank" rel="noopener noreferrer">${icon('chat')} ${h(item.label)}</a>`).join('')}
+    ${user.role === 'admin' ? '<a class="menu-edit" href="/crm/configuracoes#mensagens">Editar mensagens</a>' : ''}</div></details></div>`;
 };
 
-export async function detail(user: User, row: Lead, values?: Fields, error?: string) {
+export async function detail(user: User, row: Lead, values?: Fields, error?: string, extras: MessageExtras = {}) {
   const ownerList = user.role === 'admin' ? await owners() : [];
+  const settings = await getSettings();
   const form: Record<string, unknown> = values || {
     ...row, owner: row.owner_id, proposal: row.proposal_cents == null ? '' : (Number(row.proposal_cents) / 100).toFixed(2).replace('.', ',')
   };
@@ -590,7 +615,7 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
     <label class="check"><input type="checkbox" name="image_consent" value="1"${checked(values ? values.image_consent === '1' : row.image_consent)}> Cliente autorizou o uso de imagem</label></div></details>
   <button class="button button-primary button-block">Salvar</button></form>`;
   return layout('Oportunidade', `${pageHead(h(row.contact_name), `${stageBadge(row.stage)} <span>${row.form_kind === 'signup' ? 'Cadastro promocional' : date(row.event_date)}</span>${row.follow_up && !['confirmed', 'lost'].includes(row.stage) ? ` · <span>Retorno em ${date(row.follow_up)}</span>` : ''}`,
-    `<a class="button button-ghost" href="/crm/oportunidades/${row.id}/proposta.pdf" download>${icon('download')} Proposta PDF</a><a class="button button-whats" href="${whatsLink(row, user)}" target="_blank" rel="noopener noreferrer">${icon('chat')} WhatsApp</a>`, ['/crm/funil', 'Funil'])}${alert(error)}
+    `<a class="button button-ghost" href="/crm/oportunidades/${row.id}/proposta.pdf" download>${icon('download')} Proposta PDF</a>${whatsMenu(row, user, settings, extras)}`, ['/crm/funil', 'Funil'])}${alert(error)}
   <div class="detail-grid"><div class="stack">
     <section class="card"><h2>Contato e evento</h2><dl class="facts"><dt>WhatsApp</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">${h(phoneLabel(row.phone))}</a>${row.contact_id ? ` · <a href="/crm/clientes/${row.contact_id}">ficha do cliente</a>` : ''}</dd>${signupFacts || `<dt>Evento</dt><dd>${h(row.event_type || 'Tipo a definir')} · ${date(row.event_date)}${row.city ? ' · ' + h(row.city) : ''}</dd>`}${editable ? '' : `<dt>Responsável</dt><dd>${h(row.owner || 'Sem responsável')}</dd><dt>Proposta</dt><dd>${money(row.proposal_cents)}</dd>`}${row.lost_reason ? `<dt>Motivo da perda</dt><dd>${h(row.lost_reason)}</dd>` : ''}${row.notes ? `<dt>Observações</dt><dd class="preserve">${h(row.notes)}</dd>` : ''}<dt>Uso de imagem</dt><dd>${row.image_consent ? `Autorizado${row.image_consent_at ? ' em ' + timestamp(row.image_consent_at).slice(0, 10) : ''}` : 'Não autorizado'} · <a href="/crm/oportunidades/${row.id}/termo-imagem.pdf" download>termo em PDF</a></dd><dt>Origem</dt><dd>${h(row.link_name ? 'Link ' + row.link_name : origin)}${row.form_name && row.origin !== '/' ? '' : row.form_name ? ' · ' + h(row.form_name) : ''}${campaign ? ` <details class="tech inline"><summary>UTM</summary><dl>${campaign}</dl></details>` : ''}</dd></dl></section>
     ${financeCard(user, row, entries)}
@@ -1103,6 +1128,32 @@ export function settingsPage(user: User, values: Record<string, string>, saved =
     <h3>Condições</h3><ul data-preview-list="conditions">${lines(values.proposal_conditions).map(line => `<li>${h(line)}</li>`).join('')}</ul>
     <p class="paper-foot">Proposta válida por <span data-preview-text="validity">${days || '—'}</span> dias.</p></div>
     <p class="muted small-note">Na ficha de cada oportunidade, o botão <strong>Proposta PDF</strong> gera este documento com os dados do cliente. Depois é só enviar pelo WhatsApp.</p></aside></div>`, user);
+}
+
+/** Configurações: mensagens prontas, metas, retorno automático, Pix, pós-festa, indicação e dados da empresa. */
+export function configPage(user: User, values: Record<string, string>, saved = false, error = '') {
+  const field = (key: keyof Settings, label: string, hint = '', extra = '') => `<label>${label}${hint ? ` <span class="optional">${hint}</span>` : ''}<input name="${key}" value="${h(values[key])}"${extra}></label>`;
+  const area = (key: keyof Settings, label: string) => `<label>${label}<textarea name="${key}" rows="3" maxlength="2000">${h(values[key])}</textarea></label>`;
+  const block = (id: string, iconName: string, title: string, hint: string, body: string) => `<section class="panel" id="${id}"><header class="panel-head"><span><h2>${icon(iconName)} ${title}</h2><small class="muted">${hint}</small></span></header><div class="panel-body fields">${body}</div></section>`;
+  return layout('Configurações', `${pageHead('Configurações', 'Mensagens prontas, metas, Pix do sinal, pós-festa, indicação e dados da empresa.')}
+  ${saved ? '<p class="notice" role="status">Configurações salvas.</p>' : ''}${alert(error)}
+  <form class="stack editor-form" method="post" action="/crm/configuracoes" data-dirty-watch>
+    ${block('mensagens', 'chat', 'Mensagens prontas do WhatsApp', 'Use {cliente}, {data}, {valor}, {sinal}, {atendente}, {link}, {pix}, {avaliacao}, {indicacao} e {premio}.', `
+      ${area('msg_first', 'Primeiro contato')}${area('msg_followup', 'Retorno')}${area('msg_proposal', 'Enviar proposta')}${area('msg_deposit', 'Cobrar o sinal')}
+      ${area('msg_confirmed', 'Festa confirmada')}${area('msg_after', 'Pós-festa (avaliação)')}${area('msg_referral', 'Indicação')}`)}
+    ${block('metas', 'star', 'Metas e retorno automático', 'Aparecem no Painel. O retorno é marcado sozinho quando a proposta é enviada.', `
+      <div class="field-trio">${field('goal_events', 'Meta de eventos no mês', '', ' inputmode="numeric" maxlength="3"')}${field('goal_revenue', 'Meta de valor fechado (R$)', '', ' inputmode="numeric" maxlength="7"')}${field('followup_days', 'Retorno automático (dias)', '', ' inputmode="numeric" maxlength="2"')}</div>`)}
+    ${block('pix', 'wallet', 'Pix do sinal', 'Gera o Pix copia e cola com o valor do sinal na proposta e na mensagem de cobrança.', `
+      <div class="field-pair">${field('pix_key', 'Chave Pix', '(CNPJ, CPF, e-mail, telefone com +55 ou chave aleatória)', ' maxlength="77"')}${field('deposit_percent', 'Sinal (% do valor)', '', ' inputmode="numeric" maxlength="3"')}</div>
+      <div class="field-pair">${field('pix_name', 'Nome de quem recebe', '(até 25 letras)', ' maxlength="25"')}${field('pix_city', 'Cidade de quem recebe', '(até 15 letras)', ' maxlength="15"')}</div>`)}
+    ${block('posfesta', 'heart', 'Pós-festa e indicação', 'No dia seguinte à festa, o Painel lembra de pedir a avaliação.', `
+      ${field('google_review_url', 'Link de avaliação do Google', '(começa com https://)', ' maxlength="300" placeholder="https://g.page/r/..."')}
+      ${field('referral_reward', 'Prêmio de quem indica', '', ' maxlength="120"')}`)}
+    ${block('empresa', 'layout', 'Dados da empresa', 'Vão no contrato e no recibo.', `
+      <div class="field-pair">${field('company_name', 'Nome ou razão social', '', ' maxlength="120"')}${field('company_doc', 'CNPJ ou CPF', '', ' maxlength="20"')}</div>
+      ${field('company_address', 'Endereço', '', ' maxlength="200"')}`)}
+    <div class="save-bar"><span class="save-state" data-save-state>Tudo salvo</span><button class="button button-primary">Salvar configurações</button></div>
+  </form>`, user);
 }
 
 export type Report = {

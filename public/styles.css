@@ -1281,3 +1281,23 @@ dialog.modal { scroll-margin-top: 5rem; }
 .danger-modal .modal-head { box-shadow: inset 0 4px 0 #D92D20; }
 .crm .button-danger { background: #D92D20; color: #fff; }
 .crm .button-danger:hover { background: #B42318; color: #fff; }
+.split-button { display: inline-flex; align-items: stretch; }
+.split-button > .button { border-radius: .5rem 0 0 .5rem; }
+.split-button summary.button { border-radius: 0 .5rem .5rem 0; border-left: 1px solid rgb(255 255 255 / .35); padding-inline: .6rem; min-width: 0; }
+.whats-menu .popover { left: auto; right: 0; width: 16rem; padding: .4rem; }
+.menu-list a { display: flex; align-items: center; gap: .5rem; padding: .55rem .6rem; border-radius: .45rem; color: var(--c-text) !important; text-decoration: none; font-size: .875rem; }
+.menu-list a:hover { background: #F2F4F7; }
+.menu-list .icon { color: #1FAF54; width: 1rem; height: 1rem; }
+.menu-title { margin: .2rem .6rem .3rem; font-size: .72rem; font-weight: 600; color: var(--c-muted); }
+.menu-list .menu-edit { justify-content: center; margin-top: .2rem; border-top: 1px solid #EEF0F5; border-radius: 0; color: var(--c-muted) !important; font-size: .8rem; }
+.wa-mini { display: inline-grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: #E7F8EE; color: #1FAF54 !important; }
+.wa-mini:hover { background: #1FAF54; color: #fff !important; }
+.wa-mini .icon { width: 1rem; height: 1rem; }
+.goal { display: grid; gap: .35rem; padding: .9rem 1.1rem; }
+.goal-row { display: flex; justify-content: space-between; font-size: .82rem; }
+.goal-row strong { font-variant-numeric: tabular-nums; }
+.goal-bar { height: .55rem; border-radius: 999px; background: #EEF0F5; overflow: hidden; }
+.goal-bar > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--pink), var(--orange)); }
+.goal-bar.is-money > span { background: linear-gradient(90deg, #22A04B, var(--sky)); }
+.item-list li.with-action { display: flex; align-items: center; padding-right: 1.1rem; }
+.item-list li.with-action .item-row { flex: 1; min-width: 0; }

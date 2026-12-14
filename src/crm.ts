@@ -122,7 +122,7 @@ export async function updateLead(id: number, fields: Fields, user: User) {
     }
     await tx.run(`UPDATE opportunities SET stage=?, event_date=?, follow_up=?, lost_reason=?, proposal_cents=?, owner_id=?, proposal_notes=?, image_consent=?,
       image_consent_at=CASE WHEN ? THEN coalesce(image_consent_at, now()) ELSE NULL END, city=?, version=version+1 WHERE id=?`,
-      stage, event_date || null, follow_up || null, stage === 'lost' ? lost_reason : null, cents, owner, proposal_notes.trim() || null, consent, consent, place, id);
+      stage, event_date || null, follow_up !== String(lead.follow_up || '').slice(0, 10) && follow_up ? follow_up : await autoFollowUp(String(lead.stage), stage, follow_up), stage === 'lost' ? lost_reason : null, cents, owner, proposal_notes.trim() || null, consent, consent, place, id);
     const insert = (kind: string, detail: string) => tx.run('INSERT INTO history (opportunity_id,user_id,kind,detail) VALUES (?,?,?,?)', id, user.id, kind, detail);
     if (stage !== lead.stage) {
       const prior = stages[lead.stage as keyof typeof stages];
@@ -139,6 +139,19 @@ export async function updateLead(id: number, fields: Fields, user: User) {
 }
 
 /** Muda só a etapa (arrastar no funil). Confirmado e Perdido pedem dados, então vão para a ficha. */
+/**
+ * Retorno automático: ao entrar em Proposta enviada ou Em negociação sem retorno futuro marcado,
+ * o próximo contato fica para daqui a N dias (Configurações > Retorno automático).
+ */
+async function autoFollowUp(from: string, to: string, current: unknown): Promise<string | null> {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  const day = current ? String(current).slice(0, 10) : '';
+  if (from === to || !['proposal', 'negotiation'].includes(to) || day >= today) return day || null;
+  const { getSettings } = await import('./settings.ts');
+  const days = Number((await getSettings()).followup_days) || 2;
+  return new Date(Date.parse(today + 'T12:00:00Z') + days * 86_400_000).toISOString().slice(0, 10);
+}
+
 export async function moveLead(id: number, stage: string, version: string, user: User) {
   return transaction(async tx => {
     const lead = await getLead(id, tx, true);
@@ -149,7 +162,8 @@ export async function moveLead(id: number, stage: string, version: string, user:
     if (stage === lead.stage) return 'ok';
     if (stage === 'confirmed' || stage === 'lost') return 'details';
     const owner = lead.owner_id === null && user.role !== 'admin' ? user.id : lead.owner_id;
-    await tx.run('UPDATE opportunities SET stage=?, owner_id=?, version=version+1 WHERE id=?', stage, owner, id);
+    const follow = await autoFollowUp(String(lead.stage), stage, lead.follow_up);
+    await tx.run('UPDATE opportunities SET stage=?, owner_id=?, follow_up=?, version=version+1 WHERE id=?', stage, owner, follow, id);
     await tx.run('INSERT INTO history (opportunity_id,user_id,kind,detail) VALUES (?,?,?,?)', id, user.id, 'stage:' + stage,
       stages[lead.stage as keyof typeof stages] + ' → ' + stages[stage as keyof typeof stages]);
     return 'ok';
