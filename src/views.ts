@@ -915,7 +915,7 @@ export async function pageEditor(user: User, form: CaptureForm | undefined, valu
       <label>Título<input name="headline" required maxlength="90" value="${h(v('headline', form?.headline ?? 'Garanta a data da sua festa'))}"${form ? '' : ` data-quote="Garanta a data da sua festa" data-signup="Cadastre-se e fique por dentro das novidades e ofertas especiais!"`}${invalid(error, 'headline')}>${fieldError(error, 'headline')}</label>
       <label>Texto de apoio<textarea name="intro" rows="2" maxlength="400"${form ? '' : ` data-quote="Conte quando será o evento e a equipe consulta a disponibilidade da carretinha para você." data-signup="Faça seu cadastro e receba ofertas e novidades da Anima Kids Festa pelo WhatsApp."`}${invalid(error, 'intro')}>${h(v('intro', form?.intro ?? 'Conte quando será o evento e a equipe consulta a disponibilidade da carretinha para você.'))}</textarea>${fieldError(error, 'intro')}</label>
       ${textField('text_service_note', 'Aviso de onde atendemos', texts.service_note, 140, 'Aparece com um alfinete abaixo do texto de apoio.')}
-      ${switchField('steps_enabled', 'Mostrar os passos 1, 2 e 3', texts.steps_enabled, ' data-quote="1" data-signup=""')}
+      ${switchField('steps_enabled', 'Mostrar os passos 1, 2 e 3', texts.steps_enabled, ' data-quote="" data-signup=""')}
       <div class="field-trio">${texts.steps.map((step, index) => textField(`text_step_${index}`, `Passo ${index + 1}`, step, 80)).join('')}</div>
       ${switchField('video_enabled', 'Mostrar o vídeo de apresentação da carretinha', texts.video_enabled, ' data-quote="1" data-signup=""')}
       ${textField('text_video_caption', 'Legenda do vídeo', texts.video_caption, 80)}`);

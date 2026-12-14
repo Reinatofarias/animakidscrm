@@ -47,7 +47,8 @@ export const textDefaults: Record<FormKind, PageTexts> = {
   quote: {
     ...sharedTexts,
     sticker: 'A diversão vai até você!', card_title: 'Peça seu orçamento', card_subtitle: 'Sem compromisso. A resposta chega pelo WhatsApp.',
-    steps_enabled: true, steps: ['Você envia os dados da festa', 'A equipe consulta a disponibilidade', 'Você recebe a proposta pelo WhatsApp'],
+    // Os passos 1, 2 e 3 ficam desligados por padrão (pedido da Dulce em 14/12); dá para ligar no editor.
+    steps_enabled: false, steps: ['Você envia os dados da festa', 'A equipe consulta a disponibilidade', 'Você recebe a proposta pelo WhatsApp'],
     video_enabled: true, thanks_title: 'Pedido recebido!', thanks_button: 'Falar agora no WhatsApp',
     privacy_note: 'Usamos seus dados só para responder a este pedido e, se você autorizar, para lembrar o próximo aniversário.'
   },
