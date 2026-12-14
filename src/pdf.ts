@@ -209,6 +209,48 @@ export async function receiptPdf(lead: Row, settings: Settings, payments: Row[])
   return w.doc.save();
 }
 
+export type ClosingData = {
+  month: string; label: string; leads: number; confirmed: number; booked: number; income: number; expense: number; due: number;
+  byCategory: Row[]; events: Row[]; channels: Row[]; links: Row[];
+};
+/** Fechamento do mês: resultado, recebimentos e despesas por categoria, festas do mês e custo por canal. */
+export async function closingPdf(data: ClosingData) {
+  const w = await start('Fechamento do mês', `${data.label} · gerado em ${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(new Date())}`);
+  w.ensure(70);
+  const boxes: [string, string][] = [['Recebido', money(data.income)], ['Despesas', money(data.expense)], ['Resultado', money(data.income - data.expense)]];
+  const width = (A4[0] - margin * 2 - 20) / 3;
+  boxes.forEach(([label, value], index) => {
+    const x = margin + index * (width + 10);
+    w.page.drawRectangle({ x, y: w.y - 52, width, height: 52, color: rgb(.96, .97, 1), borderColor: line, borderWidth: 1 });
+    w.page.drawText(label, { x: x + 10, y: w.y - 18, size: 9.5, font: w.regular, color: gray });
+    w.page.drawText(w.safe(value, w.bold), { x: x + 10, y: w.y - 40, size: 15, font: w.bold, color: index === 2 && data.income - data.expense < 0 ? pink : navy });
+  });
+  w.y -= 68;
+  w.pair('Novos contatos', String(data.leads));
+  w.pair('Festas no mês', `${data.confirmed} confirmada${data.confirmed === 1 ? '' : 's'} · ${money(data.booked)} fechados`);
+  w.pair('Falta receber', money(data.due) + ' (todos os eventos confirmados)');
+  const section = (title: string) => { w.space(10); w.text(title, { size: 12.5, font: w.bold }); w.space(4); };
+  const incomes = data.byCategory.filter(row => row.kind === 'in');
+  const expenses = data.byCategory.filter(row => row.kind === 'out');
+  section('Recebimentos por categoria');
+  if (incomes.length) incomes.forEach(row => w.pair(String(row.category), money(row.total))); else w.text('Nenhum recebimento no mês.', { size: 10.5, color: gray });
+  section('Despesas por categoria');
+  if (expenses.length) expenses.forEach(row => w.pair(String(row.category), money(row.total))); else w.text('Nenhuma despesa no mês.', { size: 10.5, color: gray });
+  section('Festas do mês');
+  if (data.events.length) data.events.forEach(row => w.pair(brDate(row.event_date), `${row.contact_name} · ${money(row.proposal_cents)} · recebido ${money(row.received)}`));
+  else w.text('Nenhuma festa confirmada neste mês.', { size: 10.5, color: gray });
+  section('De onde vieram os contatos');
+  if (data.channels.length) data.channels.forEach(row => w.pair(String(row.source).replace(/_/g, ' '), `${row.leads} contato${Number(row.leads) === 1 ? '' : 's'} · ${row.confirmed} fechado${Number(row.confirmed) === 1 ? '' : 's'}`));
+  else w.text('Nenhum contato novo no mês.', { size: 10.5, color: gray });
+  if (data.links.length) {
+    section('Custo por canal (links com investimento)');
+    data.links.forEach(row => w.pair(String(row.name), `investido ${money(row.cost_cents)} · ${row.leads} contato${Number(row.leads) === 1 ? '' : 's'} (${Number(row.leads) ? money(Math.round(Number(row.cost_cents) / Number(row.leads))) + ' cada' : '-'}) · ${row.confirmed} fechado${Number(row.confirmed) === 1 ? '' : 's'}${Number(row.confirmed) ? ' (' + money(Math.round(Number(row.cost_cents) / Number(row.confirmed))) + ' por festa)' : ''}`));
+    w.text('O investimento é o total informado no link, e os contatos contam desde a criação do link.', { size: 9, color: gray });
+  }
+  footer(w);
+  return w.doc.save();
+}
+
 const blue = rgb(59 / 255, 91 / 255, 219 / 255);
 const soft = rgb(.93, .94, .96);
 

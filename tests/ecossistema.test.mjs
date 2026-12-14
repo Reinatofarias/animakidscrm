@@ -167,3 +167,47 @@ test('ecossistema: pós-festa, indicação e aniversários em lote', { timeout: 
   queue = await text('/crm/aniversarios', admin);
   assert.doesNotMatch(queue, /\/crm\/aniversarios\/\d+\/enviar/);
 });
+
+test('ecossistema: página inicial editável, galeria, custo por canal e fechamento do mês', { timeout: 30000 }, async t => {
+  const { one, post, text, signIn, request } = await startApp(t);
+  const admin = await signIn('admin');
+  // Textos da página inicial.
+  assert.match(await text('/'), /A diversão vai <span>até você!<\/span>/);
+  assert.equal((await post('/crm/site', { home_title: 'Festa boa é', home_title_accent: 'com carretinha!', home_badge: '', home_testimonials: 'Foi incrível! | Paula, festa da Lia\nAs crianças amaram | Rafael',
+    home_faq: 'Vocês levam monitor? | Sim, sempre com monitores.', home_steps: 'Chame no WhatsApp | Rápido\nReceba a proposta | Pelo link' }, admin)).status, 303);
+  const home = await text('/');
+  assert.match(home, /Festa boa é <span>com carretinha!<\/span>/);
+  assert.doesNotMatch(home, /class="badge"/);
+  assert.match(home, /Foi incrível![\s\S]*Paula, festa da Lia/);
+  assert.match(home, /Vocês levam monitor\?/);
+  assert.match(home, /step-num">2<\/span><h3>Receba a proposta/);
+  assert.doesNotMatch(home, /step-num">3/);
+  // Galeria: foto enviada já reduzida pelo navegador (data URL), com autorização de imagem.
+  const pixel = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c626001000000ffff03000006000557bfabd40000000049454e44ae426082' + '00'.repeat(60), 'hex').toString('base64');
+  assert.equal((await post('/crm/site/fotos', { photo: pixel, caption: 'Festa da Lia' }, admin)).status, 422);
+  assert.equal((await post('/crm/site/fotos', { photo: pixel, caption: 'Festa da Lia', consent: '1' }, admin)).status, 303);
+  const photo = await one('SELECT id FROM site_photos');
+  assert.match(await text('/'), new RegExp(`src="/fotos/${photo.id}" alt="Festa da Lia"`));
+  const served = await request('/fotos/' + photo.id);
+  assert.equal(served.headers.get('content-type'), 'image/png');
+  assert.equal((await post(`/crm/site/fotos/${photo.id}/excluir`, {}, admin)).status, 303);
+  assert.equal((await request('/fotos/' + photo.id)).status, 404);
+  // Não-administrador não acessa.
+  const seller = await signIn('attendant');
+  assert.equal((await request('/crm/site', { headers: { cookie: seller } })).status, 403);
+
+  // Custo por canal no link.
+  const created = await post('/crm/links/novo', { target: 'landing', channel: 'instagram_ads', cost: '150,00' }, admin);
+  assert.equal(created.status, 303);
+  const link = await one('SELECT id, cost_cents FROM links ORDER BY id DESC LIMIT 1');
+  assert.equal(Number(link.cost_cents), 15000);
+  assert.match(await text('/crm/links/' + link.id, admin), /Investimento<\/dt><dd>R\$\s150,00/);
+  assert.equal((await post('/crm/links/novo', { target: 'landing', channel: 'instagram_ads', cost: 'abc' }, admin)).status, 422);
+
+  // Fechamento do mês em PDF.
+  const month = new Date().toISOString().slice(0, 7);
+  const closing = await request('/crm/financeiro/fechamento.pdf?mes=' + month, { headers: { cookie: admin } });
+  assert.equal(closing.status, 200);
+  assert.equal(closing.headers.get('content-type'), 'application/pdf');
+  assert.match(await text('/crm/financeiro', admin), /Fechamento do mês/);
+});

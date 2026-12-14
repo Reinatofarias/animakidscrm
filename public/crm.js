@@ -321,3 +321,33 @@ document.querySelectorAll('[data-queue-send]').forEach(formEl => formEl.addEvent
     if (counter) counter.textContent = String(Math.max(0, Number(counter.textContent) - 1));
   }, 300);
 }));
+
+// Galeria do site: reduz a foto no próprio aparelho (até 1600 px, JPEG) antes de enviar.
+document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
+  const input = formEl.querySelector('[data-photo-file]');
+  const data = formEl.querySelector('[data-photo-data]');
+  const status = formEl.querySelector('[data-photo-status]');
+  let ready = false;
+  input.addEventListener('change', async () => {
+    ready = false; data.value = '';
+    const file = input.files && input.files[0];
+    if (!file) return;
+    status.textContent = 'Preparando a foto…';
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      data.value = canvas.toDataURL('image/jpeg', 0.82);
+      ready = true;
+      status.textContent = `Foto pronta (${canvas.width} × ${canvas.height}, ${Math.round(data.value.length * 0.75 / 1024)} KB).`;
+    } catch {
+      status.textContent = 'Não foi possível abrir esta foto. Tente outra em JPG ou PNG.';
+    }
+  });
+  formEl.addEventListener('submit', event => {
+    if (!ready) { event.preventDefault(); status.textContent = 'Escolha uma foto e espere ficar pronta.'; return; }
+    input.disabled = true; // o arquivo original não vai junto, só a versão reduzida
+  });
+});

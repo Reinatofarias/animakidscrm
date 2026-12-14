@@ -21,7 +21,7 @@ export const channels = {
 export type Channel = keyof typeof channels;
 export type TrackedLink = {
   id: number; code: string; slug: string; form_id: number | null; name: string; channel: Channel; utm_source: string; utm_medium: string;
-  utm_campaign: string; utm_content: string; created_at: string; form_name?: string; form_slug?: string; leads?: number; confirmed?: number;
+  utm_campaign: string; utm_content: string; created_at: string; cost_cents?: number; form_name?: string; form_slug?: string; leads?: number; confirmed?: number;
 };
 
 const code = (value = '') => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
@@ -29,7 +29,7 @@ const select = `SELECT l.*, coalesce(l.slug, l.code) AS slug, f.name AS form_nam
   (SELECT count(*) FROM opportunities o WHERE o.link_id=l.id) AS leads,
   (SELECT count(*) FROM opportunities o WHERE o.link_id=l.id AND o.stage='confirmed') AS confirmed
   FROM links l LEFT JOIN forms f ON f.id=l.form_id`;
-const typed = (row?: Record<string, unknown>) => row && { ...row, id: Number(row.id), form_id: row.form_id == null ? null : Number(row.form_id), leads: Number(row.leads ?? 0), confirmed: Number(row.confirmed ?? 0) } as unknown as TrackedLink;
+const typed = (row?: Record<string, unknown>) => row && { ...row, id: Number(row.id), form_id: row.form_id == null ? null : Number(row.form_id), leads: Number(row.leads ?? 0), confirmed: Number(row.confirmed ?? 0), cost_cents: Number(row.cost_cents ?? 0) } as unknown as TrackedLink;
 export const listLinks = async (formId?: number) => (formId
   ? await db.all(select + ' WHERE l.form_id=? ORDER BY l.created_at DESC', formId)
   : await db.all(select + ' ORDER BY l.created_at DESC')).map(row => typed(row)!);
@@ -75,19 +75,27 @@ export async function linkFromFields(fields: Record<string, string>, current?: T
   } else {
     slug = current?.slug || await suggestSlug(`${form ? form.slug : 'site'}-${channel === 'outro' ? source : preset.short}`, current?.id);
   }
-  return { name, slug, channel, form_id: formId, utm_source: source, utm_medium: medium, utm_campaign: campaign, utm_content: code(fields.utm_content) };
+  // Quanto foi investido neste canal (impressão do cartão, anúncio, parceiro). Vazio = mantém o valor atual.
+  let cost = current?.cost_cents ?? 0;
+  if (fields.cost !== undefined) {
+    const text = fields.cost.trim().replace(/^R\$\s*/, '').replace(/\.(?=\d{3}(\D|$))/g, '');
+    if (text && !/^\d{1,7}(?:[,.]\d{1,2})?$/.test(text)) throw new FormError('Informe o investimento em reais, como 150 ou 1.200,50.', 'cost');
+    const [whole, decimals = ''] = text.split(/[,.]/);
+    cost = text ? Number(whole) * 100 + Number(decimals.padEnd(2, '0')) : 0;
+  }
+  return { name, slug, channel, form_id: formId, utm_source: source, utm_medium: medium, utm_campaign: campaign, utm_content: code(fields.utm_content), cost_cents: cost };
 }
 
 export async function saveLink(id: number | null, data: Awaited<ReturnType<typeof linkFromFields>>) {
-  const values = [data.name, data.slug, data.channel, data.form_id, data.utm_source, data.utm_medium, data.utm_campaign, data.utm_content];
+  const values = [data.name, data.slug, data.channel, data.form_id, data.utm_source, data.utm_medium, data.utm_campaign, data.utm_content, data.cost_cents];
   if (id !== null) {
-    await db.run('UPDATE links SET name=?,slug=?,channel=?,form_id=?,utm_source=?,utm_medium=?,utm_campaign=?,utm_content=?,updated_at=now() WHERE id=?', ...values, id);
+    await db.run('UPDATE links SET name=?,slug=?,channel=?,form_id=?,utm_source=?,utm_medium=?,utm_campaign=?,utm_content=?,cost_cents=?,updated_at=now() WHERE id=?', ...values, id);
     return id;
   }
   for (let attempt = 0; attempt < 5; attempt++) {
     const short = randomBytes(6).toString('base64url').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6);
     if (short.length < 6) continue;
-    const row = await db.get('INSERT INTO links (code,name,slug,channel,form_id,utm_source,utm_medium,utm_campaign,utm_content) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT (code) DO NOTHING RETURNING id', short, ...values);
+    const row = await db.get('INSERT INTO links (code,name,slug,channel,form_id,utm_source,utm_medium,utm_campaign,utm_content,cost_cents) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (code) DO NOTHING RETURNING id', short, ...values);
     if (row) return Number(row.id);
   }
   throw new Error('Não foi possível gerar o código do link.');

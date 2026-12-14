@@ -13,10 +13,10 @@ import type { Fields } from './crm.ts';
 import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
 import { getOverview } from './overview.ts';
 import { acceptProposal, busyDates, depositOf, depositPix, leadByToken } from './proposal.ts';
-import { account, agenda, overview, configPage, daySheetPage, birthdayQueuePage, birthdayUrl, leadMessages, proposalPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
+import { account, agenda, overview, configPage, daySheetPage, sitePage, birthdayQueuePage, birthdayUrl, leadMessages, proposalPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
-import { contractPdf, imageTermPdf, proposalPdf, receiptPdf, reportPdf } from './pdf.ts';
+import { closingPdf, contractPdf, imageTermPdf, proposalPdf, receiptPdf, reportPdf } from './pdf.ts';
 import { daySheets, saveSheet } from './ficha.ts';
 import { afterParties, contactByReferral, ensureReferralCode, markAfterParty, markReward, pendingRewards, revokedContacts } from './posfesta.ts';
 import { monthShort } from './charts.ts';
@@ -37,7 +37,7 @@ function redirect(res: ServerResponse, location: string, status = 303) {
 function httpError(status: number, message: string) {
   return Object.assign(new Error(message), { status });
 }
-async function form(req: IncomingMessage): Promise<Fields> {
+async function form(req: IncomingMessage, limit = 32_768): Promise<Fields> {
   if (!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')) {
     throw httpError(415, 'Formato de formulário inválido.');
   }
@@ -45,7 +45,7 @@ async function form(req: IncomingMessage): Promise<Fields> {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 32_768) {
+    if (size > limit) {
       req.resume();
       throw httpError(413, 'O formulário excedeu o tamanho permitido.');
     }
@@ -249,7 +249,18 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       throw error;
     }
   }
-  if (method === 'GET' && path === '/') return html(res, landing(url.searchParams));
+  if (method === 'GET' && path === '/') {
+    const [site, photos] = await Promise.all([getSettings(), db.all('SELECT id, caption FROM site_photos ORDER BY position, id LIMIT 24')]);
+    return html(res, landing(url.searchParams, site, photos));
+  }
+  // Fotos da galeria do site (guardadas no banco). O número muda a cada foto nova, então pode ficar em cache.
+  const photo = path.match(/^\/fotos\/([1-9][0-9]{0,14})$/);
+  if (photo && method === 'GET') {
+    const row = await db.get('SELECT mime, data FROM site_photos WHERE id=?', Number(photo[1]));
+    if (!row) throw httpError(404, 'Foto não encontrada.');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.writeHead(200, { 'Content-Type': String(row.mime) }).end(row.data as Buffer);
+  }
   if (method === 'GET' && path === '/privacidade') return html(res, privacy());
   // Datas já ocupadas, para o formulário do site avisar antes de enviar.
   if (method === 'GET' && path === '/disponibilidade.json') {
@@ -588,7 +599,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
         return redirect(res, '/crm/agenda?mes=' + fields.event_date.slice(0, 7) + '&criado=1');
       }
     }
-    if (['/crm/paginas', '/crm/links', '/crm/equipe'].some(prefix => path === prefix || path.startsWith(prefix + '/'))) {
+    if (['/crm/paginas', '/crm/links', '/crm/equipe', '/crm/site'].some(prefix => path === prefix || path.startsWith(prefix + '/'))) {
       if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem acessar esta área.');
       return admin(req, res, url, user, origin);
     }
@@ -717,6 +728,27 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       const back = fields.back || '';
       return redirect(res, /^\/crm\/(financeiro\?mes=20\d{2}-\d{2}|oportunidades\/\d+#financeiro)$/.test(back) ? (back.includes('#') ? back.replace('#', '?apagado=1#') : back + '&apagado=1') : '/crm/financeiro?apagado=1');
     }
+    if (method === 'GET' && path === '/crm/financeiro/fechamento.pdf') {
+      if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem gerar o fechamento.');
+      const month = /^20\d{2}-(0[1-9]|1[0-2])$/.test(url.searchParams.get('mes') || '') ? url.searchParams.get('mes')! : todayIso().slice(0, 7);
+      const start = month + '-01';
+      const [finance, counts, events, channels, links] = await Promise.all([
+        financeMonth(month),
+        db.get(`SELECT count(*) FILTER (WHERE (created_at AT TIME ZONE 'America/Sao_Paulo')::date >= ?::date AND (created_at AT TIME ZONE 'America/Sao_Paulo')::date < (?::date + interval '1 month')) AS leads,
+          count(*) FILTER (WHERE stage='confirmed' AND event_date >= ?::date AND event_date < (?::date + interval '1 month')) AS confirmed FROM opportunities`, start, start, start, start),
+        db.all(`SELECT o.contact_name, o.event_date, o.proposal_cents, coalesce((SELECT sum(amount_cents) FROM finance_entries f WHERE f.opportunity_id=o.id AND f.kind='in'), 0) AS received
+          FROM opportunities o WHERE o.stage='confirmed' AND o.event_date >= ?::date AND o.event_date < (?::date + interval '1 month') ORDER BY o.event_date, o.id`, start, start),
+        db.all(`SELECT coalesce(nullif(campaign->>'utm_source',''), CASE origin WHEN '/' THEN 'direto (site)' ELSE 'direto' END) AS source, count(*) AS leads, count(*) FILTER (WHERE stage='confirmed') AS confirmed
+          FROM opportunities WHERE (created_at AT TIME ZONE 'America/Sao_Paulo')::date >= ?::date AND (created_at AT TIME ZONE 'America/Sao_Paulo')::date < (?::date + interval '1 month') GROUP BY 1 ORDER BY leads DESC LIMIT 12`, start, start),
+        db.all(`SELECT l.name, l.cost_cents, (SELECT count(*) FROM opportunities o WHERE o.link_id=l.id) AS leads, (SELECT count(*) FROM opportunities o WHERE o.link_id=l.id AND o.stage='confirmed') AS confirmed
+          FROM links l WHERE l.cost_cents > 0 ORDER BY l.cost_cents DESC LIMIT 20`)
+      ]);
+      const label = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(start + 'T12:00:00Z'));
+      const bytes = await closingPdf({ month, label: label.charAt(0).toUpperCase() + label.slice(1), leads: Number(counts?.leads ?? 0), confirmed: Number(counts?.confirmed ?? 0),
+        booked: finance.booked, income: finance.income, expense: finance.expense, due: finance.due, byCategory: finance.byCategory, events, channels, links });
+      res.setHeader('Content-Disposition', `attachment; filename="fechamento-${month}.pdf"`);
+      return res.writeHead(200, { 'Content-Type': 'application/pdf' }).end(Buffer.from(bytes));
+    }
     if (method === 'GET' && path === '/crm/financeiro/exportar.csv') {
       if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem exportar.');
       const month = /^20\d{2}-(0[1-9]|1[0-2])$/.test(url.searchParams.get('mes') || '') ? url.searchParams.get('mes')! : new Date().toISOString().slice(0, 7);
@@ -773,6 +805,33 @@ async function admin(req: IncomingMessage, res: ServerResponse, url: URL, user: 
   const method = req.method;
   const saved = url.searchParams.get('salvo') === '1';
   if (method === 'GET' && path === '/crm/paginas') return html(res, deletedNotice(pages(user, await listForms(), origin), url));
+  // Página inicial do site: textos, depoimentos, perguntas e galeria de fotos.
+  const sitePhotos = () => db.all('SELECT id, caption, position, created_at FROM site_photos ORDER BY position, id');
+  if (path === '/crm/site') {
+    if (method === 'GET') return html(res, sitePage(user, await getSettings(), await sitePhotos(), url.searchParams));
+    if (method === 'POST') {
+      const fields = await form(req, 65_536);
+      const problem = await saveSettings(fields);
+      return problem ? html(res, sitePage(user, { ...(await getSettings()), ...fields }, await sitePhotos(), url.searchParams, problem), 422) : redirect(res, '/crm/site?salvo=1');
+    }
+  }
+  if (method === 'POST' && path === '/crm/site/fotos') {
+    const fields = await form(req, 4_000_000);
+    const match = String(fields.photo || '').match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+    const caption = String(fields.caption || '').slice(0, 120);
+    const bytes = match ? Buffer.from(match[2], 'base64') : Buffer.alloc(0);
+    if (!match || bytes.length < 100 || bytes.length > 2_500_000) return html(res, sitePage(user, await getSettings(), await sitePhotos(), url.searchParams, 'Escolha uma foto em JPG, PNG ou WebP.'), 422);
+    if (fields.consent !== '1') return html(res, sitePage(user, await getSettings(), await sitePhotos(), url.searchParams, 'Confirme que há autorização de imagem das pessoas na foto.'), 422);
+    await db.run('INSERT INTO site_photos (caption, mime, data, position, created_by) VALUES (?, ?, ?, (SELECT coalesce(max(position), 0) + 1 FROM site_photos), ?)', caption, match[1], bytes, user.id);
+    return redirect(res, '/crm/site?foto=1#galeria');
+  }
+  const photoAction = path.match(/^\/crm\/site\/fotos\/([1-9][0-9]{0,14})\/(excluir|subir)$/);
+  if (photoAction && method === 'POST') {
+    const id = Number(photoAction[1]);
+    if (photoAction[2] === 'excluir') await db.run('DELETE FROM site_photos WHERE id=?', id);
+    else await db.run('UPDATE site_photos SET position=(SELECT coalesce(min(position), 0) - 1 FROM site_photos) WHERE id=?', id);
+    return redirect(res, '/crm/site?' + (photoAction[2] === 'excluir' ? 'apagada=1' : 'ordem=1') + '#galeria');
+  }
   if (method === 'GET' && path === '/crm/links') return html(res, deletedNotice(await linksPage(user, origin), url));
   if (path === '/crm/equipe') {
     const list = () => db.all('SELECT id,name,email,role,active FROM users ORDER BY active DESC, name');

@@ -30,6 +30,22 @@ export const settingDefaults = {
   company_doc: '',
   company_address: 'Rolim de Moura (RO)',
   checklist_items: 'Carretinha revisada e limpa\nExtensão e adaptador de tomada\nTapetes e cones\nKit de limpeza\nPulseiras e cronômetro\nTermo de imagem impresso\nFotos e vídeo da festa',
+  home_badge: 'A única carretinha parque de 9 metros de Rolim de Moura',
+  home_title: 'A diversão vai',
+  home_title_accent: 'até você!',
+  home_lead: 'Leve a carretinha da Anima Kids Festa para a sua festa. Um playground móvel que chega pronto ao local do evento, com escorregador e muita brincadeira.',
+  home_cta: 'Consultar disponibilidade e orçamento',
+  home_points: 'Leva menos de 1 minuto\nAtendimento pelo WhatsApp',
+  home_ticker: 'Playground de 9 metros\nVai até o local da festa\nAniversários e eventos\nRolim de Moura',
+  home_about_title: 'Um parque de diversões sobre rodas',
+  home_about_lead: 'A carretinha da Anima Kids Festa leva um playground completo até a sua festa. As crianças brincam juntas e o evento ganha uma atração que ninguém esquece.',
+  home_benefits: '9 metros de playground | Escorregador e estrutura para brincar, tudo em uma carretinha parque.\nA diversão vai até você | A carretinha é levada até o local da festa e chega pronta para brincar.\nSem trabalho para os pais | Você recebe os convidados. A atração principal da festa já está garantida.\nAniversários e eventos | Uma atração que vira o centro da festa e rende as melhores fotos.',
+  home_gallery_title: 'A Anima Kids Festa nos eventos',
+  home_testimonials: '',
+  home_steps: 'Conte sobre a festa | Nome, WhatsApp e data. Leva menos de 1 minuto.\nA equipe confere a agenda | Verificamos a disponibilidade da carretinha para a data e o local.\nReceba a proposta e confirme | Com tudo combinado pelo WhatsApp, a data fica reservada para a sua festa.',
+  home_faq: 'Posso pedir orçamento sem ter a data definida? | Sim. Marque “Ainda não defini a data” no formulário. Você pode combinar a data com a equipe depois.\nOnde vocês atendem? | Atendemos somente em Rolim de Moura (RO). A carretinha vai até o endereço da festa dentro da cidade.\nO pedido de orçamento já reserva a data? | A reserva é confirmada com a equipe depois da consulta de disponibilidade e da aceitação da proposta.',
+  home_final_title: 'Pensou em diversão?',
+  home_final_lead: 'Garanta a data da sua festa. Conte quando será o evento para consultar a disponibilidade.',
   contract_clauses: 'A data fica reservada após o pagamento do sinal.\nO restante deve ser pago até o dia do evento.\nO cliente garante espaço plano e uma tomada 220 V a até 20 metros do local da montagem.\nAs crianças brincam sob supervisão dos monitores e dos responsáveis.\nEm caso de chuva forte ou risco à segurança, o horário pode ser remarcado em comum acordo.\nCancelamento com menos de 7 dias do evento: o sinal não é devolvido.'
 };
 export type Settings = typeof settingDefaults;
@@ -45,7 +61,13 @@ const rules: Partial<Record<SettingKey, { max?: number; number?: [number, number
   pix_key: { max: 77, label: 'Chave Pix' },
   pix_name: { max: 25, label: 'Nome no Pix' },
   pix_city: { max: 15, label: 'Cidade no Pix' },
-  google_review_url: { max: 300, url: true, label: 'Link de avaliação do Google' }
+  google_review_url: { max: 300, url: true, label: 'Link de avaliação do Google' },
+  home_testimonials: { max: 4000, label: 'Depoimentos' },
+  home_faq: { max: 4000, label: 'Perguntas frequentes' },
+  home_badge: { max: 120, label: 'Selo do topo' },
+  home_title: { max: 60, label: 'Título' },
+  home_title_accent: { max: 60, label: 'Destaque do título' },
+  home_cta: { max: 60, label: 'Texto do botão' }
 };
 
 export async function getSettings(): Promise<Settings> {
@@ -75,6 +97,11 @@ export async function saveSettings(fields: Record<string, string>) {
   }
   return '';
 }
+
+/** Lista "Título | texto" (uma por linha) das configurações da página inicial. */
+export const pairsOf = (text: string) => text.split('\n').map(line => line.trim()).filter(Boolean)
+  .map(line => { const at = line.indexOf('|'); return at < 0 ? [line, ''] : [line.slice(0, at).trim(), line.slice(at + 1).trim()]; }) as [string, string][];
+export const linesOf = (text: string) => text.split('\n').map(line => line.trim()).filter(Boolean);
 
 /** Troca {cliente}, {data} etc. pelos valores. Marcadores sem valor somem. */
 export const fillMessage = (template: string, values: Record<string, string>) =>

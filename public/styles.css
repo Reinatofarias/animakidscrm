@@ -1359,3 +1359,13 @@ dialog.modal { scroll-margin-top: 5rem; }
 .inline-form { display: inline; }
 .page-note { margin: -.5rem 0 1rem; }
 @media (max-width: 640px) { .queue-item { flex-wrap: wrap; } .queue-item form { margin-left: auto; } }
+.row-stat small { display: block; font-size: .72rem; }
+
+/* Etapa 5: página inicial editável e galeria */
+.photo-grid { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+.photo-grid li { border: 1px solid #EEF0F5; border-radius: .6rem; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
+.photo-grid img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
+.photo-caption { font-size: .8rem; padding: .45rem .6rem 0; color: var(--c-muted); }
+.photo-actions { display: flex; justify-content: space-between; align-items: center; gap: .4rem; padding: .45rem .6rem .6rem; }
+.photo-upload { border-top: 1px solid #EEF0F5; padding-top: 1rem; }
+.gallery.quotes { margin-top: 1rem; }

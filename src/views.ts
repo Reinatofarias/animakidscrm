@@ -14,7 +14,7 @@ import { birthdayMessage } from './clients.ts';
 import type { getClient, UpcomingBirthday } from './clients.ts';
 import type { financeMonth } from './finance.ts';
 import { defaultFormConfig } from './defaults.ts';
-import { fillMessage, getSettings, settingDefaults as settingDefaultsView } from './settings.ts';
+import { fillMessage, getSettings, linesOf, pairsOf, settingDefaults as settingDefaultsView } from './settings.ts';
 import { depositOf, depositPix, ensureProposalToken } from './proposal.ts';
 import { checkedItems, checklistItems, mapUrl } from './ficha.ts';
 import { ensureReferralCode } from './posfesta.ts';
@@ -113,17 +113,17 @@ const invalid = (error: { field?: string } | undefined, key: string) =>
 type NavItem = [href: string, label: string, iconName: string, adminOnly: boolean];
 const navGroups: [string, NavItem[]][] = [
   ['Comercial', [['/crm', 'Painel', 'home', false], ['/crm/funil', 'Funil', 'kanban', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/clientes', 'Clientes', 'heart', false], ['/crm/financeiro', 'Financeiro', 'wallet', false], ['/crm/relatorios', 'Relatórios', 'trend', false]]],
-  ['Captação', [['/crm/paginas', 'Páginas', 'layout', true], ['/crm/links', 'Links', 'link', true]]],
+  ['Captação', [['/crm/site', 'Página inicial', 'star', true], ['/crm/paginas', 'Páginas', 'layout', true], ['/crm/links', 'Links', 'link', true]]],
   ['Ajustes', [['/crm/equipe', 'Equipe', 'users', true], ['/crm/ajustes', 'Modelo de proposta', 'edit', true], ['/crm/configuracoes', 'Configurações', 'gear', true], ['/crm/celular', 'Celular e avisos', 'phone', false], ['/crm/conta', 'Minha conta', 'lock', false]]]
 ];
 const sectionOf: Record<string, string> = {
   'Painel': '/crm', 'Funil': '/crm/funil', 'Oportunidade': '/crm/funil', 'Lista': '/crm/funil', 'Agenda': '/crm/agenda', 'Novo evento': '/crm/agenda', 'Relatórios': '/crm/relatorios', 'Financeiro': '/crm/financeiro', 'Clientes': '/crm/clientes', 'Cliente': '/crm/clientes', 'Novo cliente': '/crm/clientes', 'Páginas de captura': '/crm/paginas', 'Editar página': '/crm/paginas',
-  'Nova página': '/crm/paginas', 'Links': '/crm/links', 'Link': '/crm/links', 'Novo link': '/crm/links', 'Equipe': '/crm/equipe', 'Modelo de proposta': '/crm/ajustes', 'Minha conta': '/crm/conta', 'Celular e avisos': '/crm/celular', 'Menu': '/crm/menu', 'Configurações': '/crm/configuracoes'
+  'Nova página': '/crm/paginas', 'Links': '/crm/links', 'Link': '/crm/links', 'Novo link': '/crm/links', 'Equipe': '/crm/equipe', 'Modelo de proposta': '/crm/ajustes', 'Minha conta': '/crm/conta', 'Celular e avisos': '/crm/celular', 'Menu': '/crm/menu', 'Configurações': '/crm/configuracoes', 'Página inicial': '/crm/site', 'Ficha do dia': '/crm/agenda', 'Aniversários em lote': '/crm', 'Brincômetro': '/crm/brincometro'
 };
 /** Cor de cada área do CRM (cores da marca): aparece no título, no menu e nos destaques da tela. */
 const moduleTone: Record<string, string> = {
   '/crm': 'navy', '/crm/funil': 'pink', '/crm/agenda': 'orange', '/crm/clientes': 'purple', '/crm/financeiro': 'green', '/crm/relatorios': 'sky',
-  '/crm/paginas': 'pink', '/crm/links': 'sky', '/crm/equipe': 'purple', '/crm/ajustes': 'orange', '/crm/celular': 'green', '/crm/conta': 'navy', '/crm/menu': 'navy', '/crm/configuracoes': 'sky'
+  '/crm/paginas': 'pink', '/crm/links': 'sky', '/crm/equipe': 'purple', '/crm/ajustes': 'orange', '/crm/celular': 'green', '/crm/conta': 'navy', '/crm/menu': 'navy', '/crm/configuracoes': 'sky', '/crm/site': 'orange', '/crm/brincometro': 'green'
 };
 const tabItems: NavItem[] = [['/crm', 'Painel', 'home', false], ['/crm/funil', 'Funil', 'kanban', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/clientes', 'Clientes', 'heart', false], ['/crm/menu', 'Menu', 'menu', false]];
 const navLink = ([href, label, name]: NavItem, cls: string, active: string) =>
@@ -186,37 +186,36 @@ export function layout(title: string, body: string, user?: User, page: 'home' | 
 const scene = '<div class="scene-art" aria-hidden="true"><span class="sun"></span><span class="cloud c1"></span><span class="cloud c2"></span><span class="cloud c3"></span><span class="playground"></span><span class="grass"></span></div>';
 const confetti = '<div class="confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>';
 
-export function landing(params: URLSearchParams) {
+/** Página inicial do site. Textos, depoimentos, perguntas e fotos vêm de CRM > Página inicial. */
+export function landing(params: URLSearchParams, site: Settings = settingDefaultsView, photos: Row[] = []) {
   const query = new URLSearchParams({ origin: '/' });
   for (const key of attributionKeys) if (params.get(key)) query.set(key, params.get(key)!.slice(0, 250));
   const link = '/orcamento?' + query;
-  const cta = (extra = '') => `<a class="button button-sun ${extra}" href="${h(link)}">${h(brand.cta)} ${icon('arrow')}</a>`;
-  const gallery = brand.gallery.map(item => `<figure class="photo"><img loading="lazy" src="${h(item.image)}" alt="${h(item.caption)}"><figcaption>${h(item.caption)}</figcaption></figure>`).join('');
-  const testimonials = brand.testimonials.map(item => `<blockquote class="quote-card">${icon('star')}<p>${h(item.quote)}</p><cite>${h(item.attribution)}</cite></blockquote>`).join('');
-  const faq = brand.faq.map(item => `<details><summary>${h(item.question)}</summary><p>${h(item.answer)}</p></details>`).join('');
-  const benefits = [
-    ['ruler', 'pink', '9 metros de playground', 'Escorregador e estrutura para brincar, tudo em uma carretinha parque.'],
-    ['truck', 'sky', 'A diversão vai até você', 'A carretinha é levada até o local da festa e chega pronta para brincar.'],
-    ['heart', 'sun', 'Sem trabalho para os pais', 'Você recebe os convidados. A atração principal da festa já está garantida.'],
-    ['party', 'green', 'Aniversários e eventos', 'Uma atração que vira o centro da festa e rende as melhores fotos.']
-  ];
+  const cta = (extra = '') => `<a class="button button-sun ${extra}" href="${h(link)}">${h(site.home_cta || brand.cta)} ${icon('arrow')}</a>`;
+  const gallery = photos.map(item => `<figure class="photo"><img loading="lazy" src="/fotos/${h(item.id)}" alt="${h(item.caption || 'Festa com a carretinha da Anima Kids Festa')}">${item.caption ? `<figcaption>${h(item.caption)}</figcaption>` : ''}</figure>`).join('');
+  const testimonials = pairsOf(site.home_testimonials).map(([quote, who]) => `<blockquote class="quote-card">${icon('star')}<p>${h(quote)}</p>${who ? `<cite>${h(who)}</cite>` : ''}</blockquote>`).join('');
+  const faq = pairsOf(site.home_faq).map(([question, answer]) => `<details><summary>${h(question)}</summary><p>${h(answer)}</p></details>`).join('');
+  const looks = [['ruler', 'pink'], ['truck', 'sky'], ['heart', 'sun'], ['party', 'green']];
+  const benefits = pairsOf(site.home_benefits).slice(0, 8).map(([title, text], index) => [...looks[index % 4], title, text]);
+  const steps = pairsOf(site.home_steps).slice(0, 6);
+  const ticker = linesOf(site.home_ticker).map(item => `<span>${h(item)}</span><span>✦</span>`).join('');
   return layout(brand.title, `<section class="hero">${confetti}<div class="wrap hero-grid">
     <div class="hero-copy">
-      <p class="badge">${icon('star')} A única carretinha parque de 9 metros de Rolim de Moura</p>
-      <h1 class="display">A diversão vai <span>até você!</span></h1>
-      <p class="lead">Leve a carretinha da Anima Kids Festa para a sua festa. Um playground móvel que chega pronto ao local do evento, com escorregador e muita brincadeira.</p>
+      ${site.home_badge ? `<p class="badge">${icon('star')} ${h(site.home_badge)}</p>` : ''}
+      <h1 class="display">${h(site.home_title)}${site.home_title_accent ? ` <span>${h(site.home_title_accent)}</span>` : ''}</h1>
+      ${site.home_lead ? `<p class="lead">${h(site.home_lead)}</p>` : ''}
       <div class="hero-actions">${cta('button-lg')}</div>
-      <ul class="hero-points"><li>${icon('check')} Leva menos de 1 minuto</li><li>${icon('check')} Atendimento pelo WhatsApp</li></ul>
+      ${linesOf(site.home_points).length ? `<ul class="hero-points">${linesOf(site.home_points).map(item => `<li>${icon('check')} ${h(item)}</li>`).join('')}</ul>` : ''}
     </div>
     <div class="hero-art"><span class="balloon b1" aria-hidden="true"></span><span class="balloon b2" aria-hidden="true"></span><span class="balloon b3" aria-hidden="true"></span>
       <div class="hero-disc">${clip('hero-carretinha-noite-vertical', 'A carretinha da Anima Kids Festa iluminada à noite', 'hero-photo hero-video')}<img class="hero-mascot" src="${h(brand.mascot)}" alt="POF, o mascote da Anima Kids Festa" width="640" height="640"></div>
       <p class="bubble">Pensou em diversão?</p>
     </div></div><div class="scallop" aria-hidden="true"></div></section>
-  <div class="ticker" aria-hidden="true"><div>${Array(2).fill('<span>Playground de 9 metros</span><span>✦</span><span>Vai até o local da festa</span><span>✦</span><span>Aniversários e eventos</span><span>✦</span><span>Rolim de Moura</span><span>✦</span>').join('')}</div></div>
+  ${ticker ? `<div class="ticker" aria-hidden="true"><div>${ticker}${ticker}</div></div>` : ''}
   <section class="section creme" id="carretinha"><div class="wrap">
-    <div class="section-head"><p class="kicker">A carretinha parque</p><h2 class="title-outline">Um parque de diversões sobre rodas</h2>
-    <p class="lead dark">A carretinha da Anima Kids Festa leva um playground completo até a sua festa. As crianças brincam juntas e o evento ganha uma atração que ninguém esquece.</p></div>
-    <ul class="benefits">${benefits.map(([name, color, title, text]) => `<li class="benefit tone-${color}"><span class="benefit-icon">${icon(name)}</span><h3>${title}</h3><p>${text}</p></li>`).join('')}</ul>
+    <div class="section-head"><p class="kicker">A carretinha parque</p><h2 class="title-outline">${h(site.home_about_title)}</h2>
+    ${site.home_about_lead ? `<p class="lead dark">${h(site.home_about_lead)}</p>` : ''}</div>
+    <ul class="benefits">${benefits.map(([name, color, title, text]) => `<li class="benefit tone-${color}"><span class="benefit-icon">${icon(name)}</span><h3>${h(title)}</h3><p>${h(text)}</p></li>`).join('')}</ul>
     <div class="showcase">
       <figure class="clip wide">${clip('hero-carretinha-noite-paisagem', 'A carretinha à noite, com as luzes de LED trocando de cor')}<figcaption>À noite, com luzes de LED</figcaption></figure>
       <figure class="clip tall">${clip('prova-carretinha-dia-vertical', 'A carretinha montada durante o dia')}<figcaption>Montada no local da festa</figcaption></figure>
@@ -236,14 +235,10 @@ export function landing(params: URLSearchParams) {
     </div>
     <div class="center-actions">${cta()}</div>
   </div></section>
-  ${gallery || testimonials ? `<section class="section"><div class="wrap"><div class="section-head"><p class="kicker">Festas de verdade</p><h2 class="title-outline">A Anima Kids Festa nos eventos</h2></div><div class="gallery">${gallery}${testimonials}</div></div></section>` : ''}
+  ${gallery || testimonials ? `<section class="section"><div class="wrap"><div class="section-head"><p class="kicker">Festas de verdade</p><h2 class="title-outline">${h(site.home_gallery_title)}</h2></div>${gallery ? `<div class="gallery">${gallery}</div>` : ''}${testimonials ? `<div class="gallery quotes">${testimonials}</div>` : ''}</div></section>` : ''}
   <section class="section sky" id="como-funciona"><div class="clouds" aria-hidden="true"></div><div class="wrap">
     <div class="section-head center"><p class="kicker">Como reservar</p><h2 class="title-outline">Garantir a data é simples</h2></div>
-    <ol class="steps">
-      <li><span class="step-num">1</span><h3>Conte sobre a festa</h3><p>Nome, WhatsApp e data. Leva menos de 1 minuto.</p></li>
-      <li><span class="step-num">2</span><h3>A equipe confere a agenda</h3><p>Verificamos a disponibilidade da carretinha para a data e o local.</p></li>
-      <li><span class="step-num">3</span><h3>Receba a proposta e confirme</h3><p>Com tudo combinado pelo WhatsApp, a data fica reservada para a sua festa.</p></li>
-    </ol>
+    <ol class="steps">${steps.map(([title, text], index) => `<li><span class="step-num">${index + 1}</span><h3>${h(title)}</h3>${text ? `<p>${h(text)}</p>` : ''}</li>`).join('')}</ol>
     <div class="center-actions">${cta()}</div>
   </div></section>
   <section class="section creme" id="duvidas"><div class="wrap faq">
@@ -251,7 +246,7 @@ export function landing(params: URLSearchParams) {
     ${brand.whatsapp ? `<a class="button button-ghost" href="/whatsapp">${icon('chat')} Perguntar pelo WhatsApp</a>` : ''}</div>
     <div class="faq-list">${faq}</div></div></section>
   <section class="final">${confetti}<div class="wrap final-grid"><img class="final-mascot" src="/media/mascote-hamster-640.webp" alt="POF, o mascote da Anima Kids Festa, acenando" width="447" height="603" loading="lazy">
-    <div><h2 class="display small">Pensou em diversão?</h2><p class="lead">Garanta a data da sua festa. Conte quando será o evento para consultar a disponibilidade.</p>${cta('button-lg')}</div></div></section>`, undefined, 'home', link);
+    <div><h2 class="display small">${h(site.home_final_title)}</h2>${site.home_final_lead ? `<p class="lead">${h(site.home_final_lead)}</p>` : ''}${cta('button-lg')}</div></div></section>`, undefined, 'home', link);
 }
 
 type Values = Record<string, string | undefined>;
@@ -802,7 +797,7 @@ export function financePage(user: User, month: string, data: Awaited<ReturnType<
   const balance = data.income - data.expense;
   const base = '/crm/financeiro?mes=';
   const today = todayIso();
-  return layout('Financeiro', `${pageHead('Financeiro', 'Recebimentos, despesas e o que falta receber dos eventos confirmados.', user.role === 'admin' ? `<a class="button button-ghost desk-only" href="/crm/financeiro/exportar.csv?mes=${month}" download>${icon('download')} Planilha</a>${opener('lancar', 'Novo lançamento')}` : '')}
+  return layout('Financeiro', `${pageHead('Financeiro', 'Recebimentos, despesas e o que falta receber dos eventos confirmados.', user.role === 'admin' ? `<a class="button button-ghost" href="/crm/financeiro/fechamento.pdf?mes=${month}" download>${icon('download')} Fechamento do mês</a><a class="button button-ghost desk-only" href="/crm/financeiro/exportar.csv?mes=${month}" download>${icon('download')} Planilha</a>${opener('lancar', 'Novo lançamento')}` : '')}
   ${message ? `<p class="notice" role="status">${h(message)}</p>` : ''}
   ${user.role === 'admin' ? modal('lancar', 'Novo lançamento', entryForm('/crm/financeiro', values || { kind: 'out', paid_on: month === today.slice(0, 7) ? today : month + '-01' }, error, true), Boolean(error), 'Para gastos ou entradas que não são de um evento (manutenção, marketing…). Pagamento de cliente se lança na ficha do evento.') : ''}
   <div class="cal-head month-nav"><a class="button button-ghost small" href="${base + shiftMonth(month, -1)}" aria-label="Mês anterior">‹</a><h2>${h(monthLabel(month))}</h2><a class="button button-ghost small" href="${base + shiftMonth(month, 1)}" aria-label="Próximo mês">›</a>${month !== today.slice(0, 7) ? '<a class="button button-ghost small" href="/crm/financeiro">Mês atual</a>' : ''}</div>
@@ -1145,7 +1140,7 @@ function linkRows(links: TrackedLink[], host?: string, compact = false) {
   if (!links.length) return '<p class="empty-inline">Nenhum link criado ainda.</p>';
   return `<ul class="rows">${links.map(link => `<li class="row">
     <div class="row-main"><a class="strong-link" href="/crm/links/${link.id}">${h(link.name)}</a><span class="url">${h(pretty(linkPath(link), host))}</span>${compact ? '' : `<span class="muted">Leva para: ${h(link.form_name || 'Página inicial')}</span>`}</div>
-    <span class="row-stat"><strong>${link.leads}</strong> ${link.leads === 1 ? 'lead' : 'leads'}</span>
+    <span class="row-stat"><strong>${link.leads}</strong> ${link.leads === 1 ? 'lead' : 'leads'}${link.cost_cents ? `<small>${link.leads ? money(Math.round(link.cost_cents / link.leads)) + ' por lead' : money(link.cost_cents) + ' investidos'}</small>` : ''}</span>
     <div class="row-actions"><a class="button button-ghost small" href="/crm/links/${link.id}">${icon('qr')} QR Code</a>${trashButton(`/crm/links/${link.id}/excluir`, link.name, `/crm/links/${link.id}`)}</div></li>`).join('')}</ul>`;
 }
 
@@ -1167,6 +1162,7 @@ export async function linkEditor(user: User, link: TrackedLink | undefined, valu
     <fieldset class="channel-pick"${invalid(error, 'channel')}><legend class="step-title"><span class="step">2</span> Onde você vai divulgar?</legend><div class="channel-grid">${Object.entries(channels).map(([key, item]) =>
       `<label class="channel"><input type="radio" name="channel" value="${key}" required${channel === key ? ' checked' : ''}><span>${h(item.label)}</span></label>`).join('')}</div>${fieldError(error, 'channel')}</fieldset>
     <label>Se escolheu "Outro lugar", qual? <span class="optional">(ex.: rádio, feira, parceiro)</span><input name="utm_source" maxlength="60" value="${h(v('utm_source', link?.channel === 'outro' ? link.utm_source.replace(/_/g, ' ') : ''))}"${invalid(error, 'utm_source')}>${fieldError(error, 'utm_source')}</label>
+    <label><span class="step-title"><span class="step">3</span> Quanto foi investido? <span class="optional">(opcional: impressão, anúncio, parceiro)</span></span><span class="money-input"><span>R$</span><input name="cost" inputmode="decimal" maxlength="12" placeholder="0,00" value="${h(v('cost' as keyof TrackedLink, link?.cost_cents ? (link.cost_cents / 100).toFixed(2).replace('.', ',') : ''))}"${invalid(error, 'cost')}></span>${fieldError(error, 'cost')}</label>
     <details class="tech"${advanced ? ' open' : ''}><summary>Opções avançadas</summary><div class="fields">
       <label>Nome do link <span class="optional">(opcional)</span><input name="name" maxlength="80" placeholder="Criado automaticamente" value="${h(v('name', link?.name))}"${invalid(error, 'name')}>${fieldError(error, 'name')}</label>
       <label>Endereço<span class="slug-input"><span>${h(hostLabel(host))}</span><input name="slug" maxlength="60" placeholder="criado automaticamente" value="${h(v('slug', link?.slug))}"${invalid(error, 'slug')}></span>${fieldError(error, 'slug')}</label>
@@ -1177,7 +1173,7 @@ export async function linkEditor(user: User, link: TrackedLink | undefined, valu
   const result = link ? `<aside class="card qr-panel"><h2>Pronto para divulgar</h2><p class="big-url">${h(pretty(linkPath(link), host))}</p>
     <img class="qr-image" src="/crm/links/${link.id}/qrcode.svg" alt="QR Code do link ${h(link.name)}" width="240" height="240">
     <div class="row-actions"><a class="button button-primary small" href="/crm/links/${link.id}/qrcode.png" download="qrcode-${h(link.slug)}.png">${icon('download')} Baixar QR (PNG)</a><a class="button button-ghost small" href="/crm/links/${link.id}/qrcode.svg" download="qrcode-${h(link.slug)}.svg">SVG para gráfica</a></div>
-    <dl><dt>Canal</dt><dd>${h(channelLabel(link))}</dd><dt>Leva para</dt><dd>${h(link.form_name || 'Página inicial')}</dd><dt>Clientes</dt><dd>${link.leads} (${link.confirmed} fechados)</dd></dl>
+    <dl><dt>Canal</dt><dd>${h(channelLabel(link))}</dd><dt>Leva para</dt><dd>${h(link.form_name || 'Página inicial')}</dd><dt>Clientes</dt><dd>${link.leads} (${link.confirmed} fechados)</dd>${link.cost_cents ? `<dt>Investimento</dt><dd>${money(link.cost_cents)}</dd><dt>Custo por contato</dt><dd>${link.leads ? money(Math.round(link.cost_cents / link.leads)) : '—'}</dd><dt>Custo por festa fechada</dt><dd>${link.confirmed ? money(Math.round(link.cost_cents / link.confirmed)) : '—'}</dd>` : ''}</dl>
     <details class="tech"><summary>Detalhes técnicos (UTM)</summary><dl><dt>utm_source</dt><dd>${h(link.utm_source)}</dd><dt>utm_medium</dt><dd>${h(link.utm_medium)}</dd><dt>utm_campaign</dt><dd>${h(link.utm_campaign)}</dd>${link.utm_content ? `<dt>utm_content</dt><dd>${h(link.utm_content)}</dd>` : ''}<dt>Link curto</dt><dd>${h(pretty('/r/' + link.code, host))}</dd></dl></details>
     ${config.publicUrl ? '' : '<p class="alert">Configure PUBLIC_URL com o endereço do site antes de imprimir.</p>'}</aside>` : '';
   return layout(link ? 'Link' : 'Novo link', `${pageHead(link ? h(link.name) : 'Novo link', link ? h(channelLabel(link)) : 'Escolha a página e onde vai divulgar. O resto o CRM faz sozinho.', '', ['/crm/links', 'Links'])}
@@ -1264,6 +1260,48 @@ export function settingsPage(user: User, values: Record<string, string>, saved =
 }
 
 /** Configurações: mensagens prontas, metas, retorno automático, Pix, pós-festa, indicação e dados da empresa. */
+/** CRM > Página inicial: todos os textos do site, depoimentos, perguntas e galeria de fotos. */
+export function sitePage(user: User, values: Record<string, string>, photos: Row[], params: URLSearchParams, error = '') {
+  const field = (key: keyof Settings, label: string, hint = '', max = 200) => `<label>${label}${hint ? ` <span class="optional">${hint}</span>` : ''}<input name="${key}" maxlength="${max}" value="${h(values[key])}"></label>`;
+  const area = (key: keyof Settings, label: string, hint = '', rows = 3, max = 2000) => `<label>${label}${hint ? ` <span class="optional">${hint}</span>` : ''}<textarea name="${key}" rows="${rows}" maxlength="${max}">${h(values[key])}</textarea></label>`;
+  const block = (id: string, iconName: string, title: string, hint: string, body: string) => `<section class="panel" id="${id}"><header class="panel-head"><span><h2>${icon(iconName)} ${title}</h2><small class="muted">${hint}</small></span></header><div class="panel-body fields">${body}</div></section>`;
+  const notice = params.get('salvo') ? 'Página inicial salva. Já está no ar.' : params.get('foto') ? 'Foto adicionada à galeria.' : params.get('apagada') ? 'Foto apagada.' : params.get('ordem') ? 'Foto movida para o começo da galeria.' : '';
+  const gallery = `<section class="panel" id="galeria"><header class="panel-head"><span><h2>${icon('star')} Galeria de fotos</h2><small class="muted">Aparecem na página inicial, na ordem abaixo. Só publique fotos de crianças com autorização de imagem dos responsáveis.</small></span></header>
+    <div class="panel-body">
+      ${photos.length ? `<ul class="photo-grid">${photos.map((item, index) => `<li><img src="/fotos/${h(item.id)}" alt="${h(item.caption || 'Foto ' + (index + 1))}" loading="lazy"><span class="photo-caption">${h(item.caption || 'Sem legenda')}</span>
+        <div class="photo-actions">${index ? `<form method="post" action="/crm/site/fotos/${h(item.id)}/subir"><button class="button button-ghost small" title="Mostrar primeiro">Mostrar primeiro</button></form>` : '<span class="tag">Primeira</span>'}
+        <form method="post" action="/crm/site/fotos/${h(item.id)}/excluir"><button class="icon-button small trash" title="Apagar foto" aria-label="Apagar foto">×</button></form></div></li>`).join('')}</ul>` : '<p class="muted">Nenhuma foto ainda. Adicione a primeira abaixo.</p>'}
+      <form class="fields photo-upload" method="post" action="/crm/site/fotos" data-photo-upload>
+        <label>Foto <span class="optional">(JPG, PNG ou WebP; o CRM reduz o tamanho sozinho)</span><input type="file" accept="image/jpeg,image/png,image/webp" data-photo-file required></label>
+        <input type="hidden" name="photo" data-photo-data>
+        <label>Legenda <span class="optional">(opcional)</span><input name="caption" maxlength="120" placeholder="Ex.: Aniversário da Lia, 5 anos"></label>
+        <label class="check"><input type="checkbox" name="consent" value="1" required> As pessoas da foto (ou os responsáveis pelas crianças) autorizaram o uso de imagem.</label>
+        <p class="muted small-note" data-photo-status></p>
+        <button class="button button-primary">${icon('plus')} Adicionar foto</button></form>
+    </div></section>`;
+  return layout('Página inicial', `${pageHead('Página inicial', 'Tudo o que aparece no site: textos, vantagens, passos, depoimentos, perguntas e fotos.', `<a class="button button-ghost" href="/" target="_blank" rel="noopener">${icon('external')} Ver o site</a>`)}
+  ${notice ? `<p class="notice" role="status">${notice}</p>` : ''}${alert(error)}
+  <form class="stack editor-form" method="post" action="/crm/site" data-dirty-watch>
+    ${block('topo', 'home', 'Topo da página', 'A primeira coisa que o cliente vê.', `
+      ${field('home_badge', 'Selo', '(vazio esconde)', 120)}
+      <div class="field-pair">${field('home_title', 'Título', '', 60)}${field('home_title_accent', 'Destaque do título', '(fica colorido)', 60)}</div>
+      ${area('home_lead', 'Texto abaixo do título', '', 3, 400)}
+      <div class="field-pair">${field('home_cta', 'Texto do botão', '', 60)}${area('home_points', 'Itens com check', '(um por linha)', 2, 300)}</div>
+      ${area('home_ticker', 'Faixa que corre', '(um por linha; vazio esconde)', 3, 400)}`)}
+    ${block('carretinha', 'truck', 'A carretinha', 'Seção logo abaixo do topo.', `
+      ${field('home_about_title', 'Título', '', 100)}${area('home_about_lead', 'Texto', '', 3, 500)}
+      ${area('home_benefits', 'Vantagens', '(uma por linha: Título | texto)', 5)}`)}
+    ${block('depoimentos', 'heart', 'Depoimentos', 'Aparecem junto da galeria.', `
+      ${field('home_gallery_title', 'Título da seção', '', 100)}
+      ${area('home_testimonials', 'Depoimentos', '(um por linha: Texto do depoimento | Nome, festa)', 5, 4000)}`)}
+    ${block('passos', 'list', 'Como reservar', 'Passo a passo numerado.', area('home_steps', 'Passos', '(um por linha: Título | texto)', 4))}
+    ${block('perguntas', 'chat', 'Perguntas frequentes', '', area('home_faq', 'Perguntas', '(uma por linha: Pergunta | Resposta)', 6, 4000))}
+    ${block('final', 'party', 'Chamada final', 'Última seção, antes do rodapé.', `${field('home_final_title', 'Título', '', 100)}${area('home_final_lead', 'Texto', '', 2, 400)}`)}
+    <div class="save-bar"><span class="save-state" data-save-state>Tudo salvo</span><button class="button button-primary">Salvar página inicial</button></div>
+  </form>
+  ${gallery}`, user);
+}
+
 export function configPage(user: User, values: Record<string, string>, saved = false, error = '') {
   const field = (key: keyof Settings, label: string, hint = '', extra = '') => `<label>${label}${hint ? ` <span class="optional">${hint}</span>` : ''}<input name="${key}" value="${h(values[key])}"${extra}></label>`;
   const area = (key: keyof Settings, label: string) => `<label>${label}<textarea name="${key}" rows="3" maxlength="2000">${h(values[key])}</textarea></label>`;
