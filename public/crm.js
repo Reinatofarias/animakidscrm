@@ -281,3 +281,20 @@ document.querySelectorAll('[data-live-preview]').forEach(preview => {
     preview.className = preview.className.replace(/theme-\w+/, 'theme-' + radio.value);
   }));
 });
+
+// Lixeira nas listas: abre a janela de confirmação já apontando para o item.
+document.addEventListener('click', event => {
+  const trigger = event.target.closest('[data-delete]');
+  const dialog = document.getElementById('confirmar-exclusao');
+  if (!trigger || !dialog?.showModal) return;
+  event.preventDefault();
+  const form = dialog.querySelector('[data-delete-form]');
+  form.action = trigger.dataset.delete;
+  form.reset();
+  dialog.querySelector('[data-delete-target]').textContent = trigger.dataset.deleteName || 'este item';
+  const id = trigger.dataset.deleteId || '';
+  form.querySelector('[data-delete-id]').value = id;
+  form.querySelector('[data-delete-id]').disabled = !id;
+  form.querySelector('[data-delete-action]').disabled = !id;
+  dialog.showModal();
+});

@@ -66,6 +66,14 @@ const icons: Record<string, string> = {
 /** Área de exclusão: fechada por padrão e exige marcar a confirmação antes de excluir. */
 export const dangerZone = (action: string, title: string, text: string, fields: Record<string, unknown> = {}) =>
   `<details class="danger-zone"><summary>${icon('trash')} ${title}</summary><form method="post" action="${action}">${Object.entries(fields).map(([name, value]) => `<input type="hidden" name="${name}" value="${h(value)}">`).join('')}<p>${text}</p><label class="check"><input type="checkbox" name="confirm" value="1" required> <span>Entendo que não dá para desfazer.</span></label><button class="button button-danger small">${icon('trash')} Excluir de vez</button></form></details>`;
+/** Botão de lixeira nas listas: abre a janela de confirmação (crm.js). Sem JavaScript, leva à ficha, que tem a área de exclusão. */
+const trashButton = (action: string, name: unknown, fallback: string, id: unknown = '') =>
+  `<a class="icon-button small trash" href="${fallback}" data-delete="${h(action)}" data-delete-name="${h(name)}"${id ? ` data-delete-id="${h(id)}"` : ''} title="Excluir" aria-label="Excluir ${h(name)}">${icon('trash')}</a>`;
+/** Janela única de confirmação de exclusão, preenchida pelo botão clicado. */
+const deleteDialog = `<dialog class="modal danger-modal" id="confirmar-exclusao" aria-labelledby="confirmar-exclusao-titulo"><div class="modal-head"><h2 id="confirmar-exclusao-titulo">Excluir <span data-delete-target></span>?</h2><a class="icon-button small" href="#" data-close aria-label="Fechar">×</a></div>
+  <form class="modal-body fields" method="post" data-delete-form><input type="hidden" name="action" value="delete" disabled data-delete-action><input type="hidden" name="id" disabled data-delete-id>
+  <p class="muted">Isso apaga de vez e não dá para desfazer.</p><label class="check"><input type="checkbox" name="confirm" value="1" required> <span>Entendo que não dá para desfazer.</span></label>
+  <div class="modal-actions"><a class="button button-ghost" href="#" data-close>Cancelar</a><button class="button button-danger">Excluir de vez</button></div></form></dialog>`;
 export const icon = (name: string, className = 'icon') =>
   `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${icons[name] || ''}</svg>`;
 
@@ -153,7 +161,7 @@ export function layout(title: string, body: string, user?: User, page: 'home' | 
       <form method="post" action="/crm/sair"><button class="icon-button" title="Sair" aria-label="Sair">${icon('logout')}</button></form></div></aside>
     <header class="topbar"><a class="side-brand" href="/crm"><img src="${h(brand.logo)}" alt="" width="32" height="32"><span><strong>Anima Kids</strong></span></a>
       <div class="topbar-actions"><form method="post" action="/crm/sair"><button class="icon-button" title="Sair" aria-label="Sair">${icon('logout')}</button></form></div></header>
-    <main id="conteudo" class="crm-main">${body}</main>
+    <main id="conteudo" class="crm-main">${body}${user.role === 'admin' ? deleteDialog : ''}</main>
     <nav class="tabbar" aria-label="Menu do CRM">${tabItems.map(item => navLink(item, 'tab', active)).join('')}</nav><script src="/crm.js?v=${assetVersion}" defer></script></body></html>`;
   }
   const nav = page === 'home'
@@ -410,9 +418,9 @@ export function team(user: User, people: Row[], values: Values = {}, error?: Fie
     <td><div class="person"><span class="avatar" aria-hidden="true">${h(initials(person.name))}</span><span><strong>${h(person.name)}</strong><small>${h(person.email)}</small></span></div></td>
     <td><span class="tag ${person.role === 'admin' ? 'tag-navy' : ''}">${person.role === 'admin' ? 'Administrador' : 'Atendente'}</span></td>
     <td>${person.active ? '<span class="status-dot is-on">Ativo</span>' : '<span class="status-dot">Desativado</span>'}</td>
-    <td class="cell-actions">${Number(person.id) === user.id ? '<a class="button button-ghost small" href="/crm/conta">Minha senha</a>' : `<a class="button button-ghost small" href="#senha-${h(person.id)}" data-modal="senha-${h(person.id)}">${icon('key')} Redefinir senha</a><form method="post" action="/crm/equipe"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="${h(person.id)}"><button class="button button-ghost small">${person.active ? 'Desativar' : 'Reativar'}</button></form>`}</td></tr>`).join('')}</tbody></table></section>
+    <td class="cell-actions">${Number(person.id) === user.id ? '<a class="button button-ghost small" href="/crm/conta">Minha senha</a>' : `<a class="button button-ghost small" href="#senha-${h(person.id)}" data-modal="senha-${h(person.id)}">${icon('key')} Redefinir senha</a><form method="post" action="/crm/equipe"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="${h(person.id)}"><button class="button button-ghost small">${person.active ? 'Desativar' : 'Reativar'}</button></form>${trashButton('/crm/equipe', person.name, '#excluir-acessos', person.id)}`}</td></tr>`).join('')}</tbody></table></section>
   ${others.map(passwordModal).join('')}
-  ${others.length ? `<section class="panel panel-quiet"><header class="panel-head"><h2>Excluir acessos</h2></header><div class="panel-body">${others.map(person => dangerZone('/crm/equipe', `Excluir acesso de ${h(person.name)}`, 'Apaga o acesso. As oportunidades dela ficam sem responsável e o histórico continua. Se quiser só bloquear por um tempo, use Desativar.', { action: 'delete', id: person.id })).join('')}</div></section>` : ''}
+  ${others.length ? `<section class="panel panel-quiet" id="excluir-acessos"><header class="panel-head"><h2>Excluir acessos</h2></header><div class="panel-body">${others.map(person => dangerZone('/crm/equipe', `Excluir acesso de ${h(person.name)}`, 'Apaga o acesso. As oportunidades dela ficam sem responsável e o histórico continua. Se quiser só bloquear por um tempo, use Desativar.', { action: 'delete', id: person.id })).join('')}</div></section>` : ''}
 `, user);
 }
 
@@ -458,10 +466,10 @@ export async function dashboard(user: User, params: URLSearchParams, rows: Lead[
   const value = (key: string) => params.get(key) || '';
   const base = new URLSearchParams([...params].filter(([key]) => key !== 'view' && key !== 'excluido')).toString();
   const view = list ? 'view=lista&amp;' : '';
-  const table = `<section class="panel"><table class="data"><thead><tr><th>Contato</th><th>Evento</th><th>Etapa</th><th class="hide-sm">Responsável</th><th class="hide-sm">Origem</th><th class="hide-sm">Entrada</th></tr></thead><tbody>${rows.map(row => `<tr>
+  const table = `<section class="panel"><table class="data"><thead><tr><th>Contato</th><th>Evento</th><th>Etapa</th><th class="hide-sm">Responsável</th><th class="hide-sm">Origem</th><th class="hide-sm">Entrada</th>${user.role === 'admin' ? '<th><span class="sr-only">Excluir</span></th>' : ''}</tr></thead><tbody>${rows.map(row => `<tr>
     <td><a class="strong-link" href="/crm/oportunidades/${row.id}">${h(row.contact_name)}</a><small>${h(phoneLabel(row.phone))}</small></td>
     <td>${row.form_kind === 'signup' ? 'Cadastro promocional' : date(row.event_date)}<small>${h(row.event_type || 'Tipo a definir')}</small></td><td>${stageBadge(row.stage)}${followTag(row.follow_up)}</td>
-    <td class="hide-sm">${h(row.owner || 'Sem responsável')}</td><td class="hide-sm">${h(row.link_name || row.form_name || row.origin)}</td><td class="hide-sm">${timestamp(row.created_at)}</td></tr>`).join('')}</tbody></table></section>`;
+    <td class="hide-sm">${h(row.owner || 'Sem responsável')}</td><td class="hide-sm">${h(row.link_name || row.form_name || row.origin)}</td><td class="hide-sm">${timestamp(row.created_at)}</td>${user.role === 'admin' ? `<td class="cell-actions">${trashButton(`/crm/oportunidades/${row.id}/excluir`, row.contact_name, `/crm/oportunidades/${row.id}`)}</td>` : ''}</tr>`).join('')}</tbody></table></section>`;
   const board = `<div class="board" tabindex="0" aria-label="Funil comercial, role para os lados para ver todas as etapas">${Object.entries(stages).map(([key, label]) => {
     const leads = rows.filter(row => row.stage === key);
     const sum = leads.reduce((total, row) => total + Number(row.proposal_cents || 0), 0);
@@ -688,7 +696,7 @@ export function clientsPage(user: User, rows: Row[], upcoming: UpcomingBirthday[
       <span class="avatar" aria-hidden="true">${h(initials(row.name))}</span>
       <div class="row-main"><a class="strong-link" href="/crm/clientes/${row.id}">${h(row.name)}</a><span class="muted">${h(phoneLabel(row.phone))}${row.whatsapp_status === 'verified' ? ' <span class="wa-status wa-verified" title="WhatsApp verificado">✓ verificado</span>' : row.whatsapp_status === 'pending' ? ' <span class="wa-status wa-pending">aguardando</span>' : ''}${row.marketing ? ' <span class="tag">ofertas</span>' : ''}${row.birthdays ? ` · 🎂 ${h(row.birthdays)}` : ''}</span></div>
       <span class="row-stat"><strong>${row.events}</strong> ${Number(row.events) === 1 ? 'festa' : 'festas'}</span>
-      <span class="row-stat">${Number(row.paid) ? money(row.paid) : '—'}</span></li>`).join('') : '<li class="row"><span class="muted">Nenhum cliente encontrado.</span></li>'}</ul></section>
+      <span class="row-stat">${Number(row.paid) ? money(row.paid) : '—'}</span>${user.role === 'admin' ? trashButton(`/crm/clientes/${row.id}/excluir`, row.name, `/crm/clientes/${row.id}`) : ''}</li>`).join('') : '<li class="row"><span class="muted">Nenhum cliente encontrado.</span></li>'}</ul></section>
     <section class="panel"><header class="panel-head"><h2>${icon('gift')} Aniversários chegando</h2></header><div class="panel-body">${upcomingList(upcoming)}<p class="muted small-note">Os avisos aparecem no Painel e no celular: crianças com 60, 40 e 30 dias de antecedência (e lembrete 7 dias antes e no dia) e responsáveis 30 dias antes.</p></div></section>
   </div>`, user);
 }
@@ -851,7 +859,7 @@ export function pages(user: User, forms: CaptureForm[], host?: string) {
     <div class="row-main"><a class="strong-link" href="/crm/paginas/${form.id}">${h(form.name)}</a><a class="url" href="${h(pagePath(form.slug))}" target="_blank" rel="noopener">${h(pretty(pagePath(form.slug), host))} ${icon('external')}</a></div>
     <span class="status ${form.active ? 'on' : 'off'}">${form.active ? 'No ar' : 'Pausada'}</span>
     <a class="row-stat" href="/crm/funil?view=lista&amp;form=${form.id}"><strong>${form.leads}</strong> ${form.leads === 1 ? 'lead' : 'leads'}</a>
-    <div class="row-actions"><a class="button button-ghost small" href="/crm/links/novo?target=${form.id}">${icon('link')} Criar link</a><a class="button button-ghost small" href="/crm/paginas/${form.id}">${icon('edit')} Editar</a></div></li>`).join('')}</ul></div>`, user);
+    <div class="row-actions"><a class="button button-ghost small" href="/crm/links/novo?target=${form.id}">${icon('link')} Criar link</a><a class="button button-ghost small" href="/crm/paginas/${form.id}">${icon('edit')} Editar</a>${fixedSlugs.includes(form.slug) ? '' : trashButton(`/crm/paginas/${form.id}/excluir`, form.name, `/crm/paginas/${form.id}`)}</div></li>`).join('')}</ul></div>`, user);
 }
 
 function questionEditor(question: Partial<Question> & { order?: number }, index: number, error?: FieldIssue) {
@@ -980,7 +988,7 @@ function linkRows(links: TrackedLink[], host?: string, compact = false) {
   return `<ul class="rows">${links.map(link => `<li class="row">
     <div class="row-main"><a class="strong-link" href="/crm/links/${link.id}">${h(link.name)}</a><span class="url">${h(pretty(linkPath(link), host))}</span>${compact ? '' : `<span class="muted">Leva para: ${h(link.form_name || 'Página inicial')}</span>`}</div>
     <span class="row-stat"><strong>${link.leads}</strong> ${link.leads === 1 ? 'lead' : 'leads'}</span>
-    <div class="row-actions"><a class="button button-ghost small" href="/crm/links/${link.id}">${icon('qr')} QR Code</a></div></li>`).join('')}</ul>`;
+    <div class="row-actions"><a class="button button-ghost small" href="/crm/links/${link.id}">${icon('qr')} QR Code</a>${trashButton(`/crm/links/${link.id}/excluir`, link.name, `/crm/links/${link.id}`)}</div></li>`).join('')}</ul>`;
 }
 
 export async function linksPage(user: User, host?: string) {
