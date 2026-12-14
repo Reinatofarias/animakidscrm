@@ -176,3 +176,82 @@ document.querySelectorAll('[data-kind-select]').forEach(radio => {
   });
   radio.addEventListener('change', sync);
 });
+
+// Janelas (pop-up): links com data-modal abrem o <dialog> da própria tela. Sem JavaScript, o link leva ao formulário.
+(() => {
+  const openDialog = (dialog, trigger) => {
+    if (!dialog || typeof dialog.showModal !== 'function') return false;
+    if (trigger?.dataset.date) {
+      const field = dialog.querySelector('input[name=event_date]');
+      if (field) field.value = trigger.dataset.date;
+    }
+    dialog.showModal();
+    dialog.querySelector('[aria-invalid=true], input:not([type=hidden]):not([type=radio]), select, textarea')?.focus();
+    return true;
+  };
+  document.addEventListener('click', event => {
+    const trigger = event.target.closest('[data-modal]');
+    if (trigger && openDialog(document.getElementById(trigger.dataset.modal), trigger)) return void event.preventDefault();
+    const close = event.target.closest('[data-close]');
+    if (close && close.closest('dialog[open]')) { event.preventDefault(); close.closest('dialog').close(); }
+  });
+  document.querySelectorAll('dialog.modal').forEach(dialog => {
+    // Clique fora da caixa fecha a janela.
+    dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+    if (dialog.hasAttribute('data-open')) openDialog(dialog);
+  });
+  if (location.hash && document.querySelector(`dialog.modal${CSS.escape(location.hash)}`)) {
+    openDialog(document.querySelector(location.hash));
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+})();
+
+// Filtros que se aplicam assim que a opção muda.
+document.querySelectorAll('[data-autosubmit]').forEach(field => field.addEventListener('change', () => field.form.requestSubmit()));
+
+// Popovers de filtro: fecham ao clicar fora.
+document.addEventListener('click', event => {
+  document.querySelectorAll('details.more-filters[open]').forEach(item => { if (!item.contains(event.target)) item.open = false; });
+});
+
+// Lançamento: a categoria acompanha o tipo (recebimento ou despesa).
+document.querySelectorAll('[data-entry-form]').forEach(form => {
+  const select = form.querySelector('select[name=category]');
+  const sync = () => {
+    const kind = form.querySelector('input[name=kind]:checked')?.value || 'in';
+    select.querySelectorAll('optgroup').forEach(group => { group.disabled = group.dataset.kind !== kind; group.hidden = group.dataset.kind !== kind; });
+    if (select.selectedOptions[0]?.parentElement.disabled) select.value = select.querySelector(`optgroup[data-kind=${kind}] option`).value;
+  };
+  form.querySelectorAll('input[name=kind]').forEach(radio => radio.addEventListener('change', sync));
+  sync();
+});
+
+// Editor de página: avisa quando há alterações sem salvar.
+document.querySelectorAll('[data-dirty-watch]').forEach(form => {
+  const state = form.querySelector('[data-save-state]');
+  let dirty = false;
+  const mark = () => {
+    if (dirty) return;
+    dirty = true;
+    form.classList.add('is-dirty');
+    if (state) state.textContent = 'Alterações não salvas';
+  };
+  form.addEventListener('input', mark);
+  form.addEventListener('change', mark);
+  form.addEventListener('submit', () => { dirty = false; if (state) state.textContent = 'Salvando…'; });
+  addEventListener('beforeunload', event => { if (dirty) event.preventDefault(); });
+});
+
+// Modelo de proposta: prévia ao vivo enquanto digita.
+document.querySelectorAll('[data-proposal-form]').forEach(form => {
+  const update = () => {
+    form.querySelectorAll('[data-preview]').forEach(field => {
+      const key = field.dataset.preview;
+      const list = document.querySelector(`[data-preview-list=${key}]`);
+      if (list) list.replaceChildren(...field.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => Object.assign(document.createElement('li'), { textContent: line })));
+      const text = document.querySelector(`[data-preview-text=${key}]`);
+      if (text) text.textContent = field.value.trim() || '—';
+    });
+  };
+  form.addEventListener('input', update);
+});

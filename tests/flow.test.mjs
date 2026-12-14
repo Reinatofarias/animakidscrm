@@ -114,11 +114,11 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.equal((await post(leadPath, { stage: 'lost' })).status, 401);
   const admin = await signIn('admin');
   const attendant = await signIn('attendant');
-  const board = await text('/crm?view=lista&q=ana&origin=cartao&stage=new&owner=none', admin);
+  const board = await text('/crm/funil?view=lista&q=ana&origin=cartao&stage=new&owner=none', admin);
   assert.match(board, /Ana Teste/);
   const secondId = (await one('SELECT max(id) AS id FROM opportunities')).id;
   assert.doesNotMatch(board, new RegExp(`oportunidades/${secondId}"`));
-  assert.match(await text('/crm?view=lista&q=999990123', admin), new RegExp(`oportunidades/${secondId}"`));
+  assert.match(await text('/crm/funil?view=lista&q=999990123', admin), new RegExp(`oportunidades/${secondId}"`));
   const lead = await text(leadPath, admin);
   for (const expected of ['Ana Teste', '17/04/2027', 'Aniversário infantil', 'Festa no salão', '5569999990123', '(69) 99999-0123', 'Site (página inicial)', 'instagram', 'ferias', 'cartao']) {
     assert.ok(lead.includes(expected), 'Campo ausente: ' + expected);
@@ -277,7 +277,7 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   const customLead = await text('/crm/oportunidades/' + row.id, admin);
   for (const expected of ['Quantas crianças?', '16 a 30', 'Cartões 2027', 'Cartão de visita']) assert.ok(customLead.includes(expected), 'Ficha sem ' + expected);
   assert.match(await text('/crm/links', admin), /Cartões 2027/);
-  assert.match(await text('/crm?view=lista&form=' + pageId, admin), /Bia Cartão/);
+  assert.match(await text('/crm/funil?view=lista&form=' + pageId, admin), /Bia Cartão/);
   const pause = { ...builder, ...hidden(await text('/crm/paginas/' + pageId, admin)), active: '' };
   assert.equal((await post('/crm/paginas/' + pageId, pause, admin)).status, 303);
   assert.equal((await request('/cartao')).status, 404);

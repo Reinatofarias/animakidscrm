@@ -97,7 +97,7 @@ export async function proposalPdf(lead: Row, settings: Settings, author: string)
   w.text('Cliente', { size: 12.5, font: w.bold }); w.space(4);
   w.pair('Nome', String(lead.contact_name)); w.pair('WhatsApp', phone(lead.phone));
   w.space(8); w.text('Evento', { size: 12.5, font: w.bold }); w.space(4);
-  w.pair('Tipo', String(lead.event_type || 'A definir')); w.pair('Data', brDate(lead.event_date)); w.pair('Cidade', String(lead.city || 'A definir'));
+  w.pair('Tipo', String(lead.event_type || 'A definir')); w.pair('Data', brDate(lead.event_date)); w.pair('Local', (lead.city ? String(lead.city) + ', ' : '') + brand.serviceArea);
   w.space(8); w.text('O que está incluso', { size: 12.5, font: w.bold }); w.space(4);
   for (const item of String(lead.proposal_notes || settings.proposal_included).split('\n').map(text => text.trim()).filter(Boolean)) w.text('•  ' + item, { size: 10.5, indent: 6 });
   w.space(10);

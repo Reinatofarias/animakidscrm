@@ -10,7 +10,7 @@
     "build": "node scripts/build-vercel.mjs",
     "db:migrate": "node --env-file-if-exists=.env src/migrate.ts",
     "user:create": "node --env-file-if-exists=.env src/users.ts",
-    "test": "node --test tests/flow.test.mjs tests/cadastro.test.mjs"
+    "test": "node --test tests/flow.test.mjs tests/cadastro.test.mjs tests/painel.test.mjs"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",

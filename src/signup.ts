@@ -1,8 +1,8 @@
 // Cadastro promocional (ex.: praça): responsável + várias crianças + consentimento de marketing.
-import { randomInt } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { transaction } from './db.ts';
 import type { Db } from './db.ts';
-import { FormError, pagePath, readAnswers } from './forms.ts';
+import { FormError, pagePath, readAnswers, textsOf } from './forms.ts';
 import type { CaptureForm } from './forms.ts';
 import { attributionKeys, phoneNumber, stages, validDate } from './crm.ts';
 import type { Fields } from './crm.ts';
@@ -17,6 +17,12 @@ export const marketingConsent = {
   version: '2026-12-14',
   text: 'Autorizo a Anima Kids Festa a usar meus dados e os das crianças cadastradas para me enviar ofertas, novidades e comunicações promocionais pelo WhatsApp, inclusive lembretes de aniversário. Posso cancelar quando quiser.'
 };
+
+/** Texto que a página mostrou e a versão dele. Texto editado na página ganha uma versão própria, para saber o que a pessoa aceitou. */
+export function consentOf(form: CaptureForm) {
+  const text = textsOf(form, 'signup').marketing_consent;
+  return text === marketingConsent.text ? marketingConsent : { version: `pagina-${form.id}-${createHash('sha256').update(text).digest('hex').slice(0, 8)}`, text };
+}
 
 export const maxChildren = 10;
 export const whatsappStatus = {
@@ -75,6 +81,7 @@ export async function signup(fields: Fields, form: CaptureForm) {
   const campaign = JSON.stringify(Object.fromEntries(attributionKeys.filter(key => key !== 'l' && fields[key]).map(key => [key, fields[key].slice(0, 250)])));
   const origin = fields.origin === '/' ? '/' : pagePath(form.slug);
 
+  const consent = consentOf(form);
   return transaction(async tx => {
     // Reenvio da mesma tela (duplo clique, voltar e enviar): devolve o cadastro já feito.
     const previous = await tx.get('SELECT id, contact_id FROM opportunities WHERE request_id=?', request);
@@ -99,11 +106,11 @@ export async function signup(fields: Fields, form: CaptureForm) {
         contactId, child.name, child.date, id);
     }
     await tx.run('INSERT INTO consents (contact_id, purpose, text_version, text, form_id, opportunity_id, origin, campaign) VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb)',
-      contactId, 'marketing_whatsapp', marketingConsent.version, marketingConsent.text, form.id, id, origin, campaign);
+      contactId, 'marketing_whatsapp', consent.version, consent.text, form.id, id, origin, campaign);
     const history = (kind: string, detail: string) => tx.run('INSERT INTO history (opportunity_id, kind, detail) VALUES (?, ?, ?)', id, kind, detail);
     await history('stage:new', stages.new + ' · ' + form.name);
     await history('signup', `Cadastro promocional com ${children.length} ${children.length === 1 ? 'criança' : 'crianças'}: ${kids}`);
-    await history('consent', `Autorizou receber ofertas pelo WhatsApp (texto versão ${marketingConsent.version})`);
+    await history('consent', `Autorizou receber ofertas pelo WhatsApp (texto versão ${consent.version})`);
     return { created: true, id, contactId, name, phone, children, ...await codeOf(tx, contactId), form: form.name, link: link?.name || '', source: fields.utm_source || '' };
   });
 }

@@ -94,6 +94,9 @@ export async function updateLead(id: number, fields: Fields, user: User) {
     if (!canEdit(user, lead)) throw Object.assign(new Error('Somente o responsável ou um administrador pode editar esta oportunidade.'), { status: 403 });
     if (String(lead.version) !== fields.version) throw Object.assign(new Error('A oportunidade foi atualizada. Confira os dados atuais antes de salvar.'), { status: 409 });
     const { stage, event_date, follow_up, lost_reason, annotation = '', proposal = '', proposal_notes = '' } = fields;
+    // Endereço da festa (a coluna se chama city por histórico). Sem o campo no envio, mantém o que já estava.
+    const place = fields.city === undefined ? String(lead.city || '') : fields.city.trim();
+    if (place.length > 100) throw new InputError('Use até 100 caracteres no endereço da festa.');
     if (proposal_notes.length > 2000) throw new InputError('Use até 2.000 caracteres nos itens da proposta.');
     const consent = fields.image_consent === '1';
     if (!Object.hasOwn(stages, stage)) throw new InputError('Selecione uma etapa válida.');
@@ -118,8 +121,8 @@ export async function updateLead(id: number, fields: Fields, user: User) {
       owner = user.id;
     }
     await tx.run(`UPDATE opportunities SET stage=?, event_date=?, follow_up=?, lost_reason=?, proposal_cents=?, owner_id=?, proposal_notes=?, image_consent=?,
-      image_consent_at=CASE WHEN ? THEN coalesce(image_consent_at, now()) ELSE NULL END, version=version+1 WHERE id=?`,
-      stage, event_date || null, follow_up || null, stage === 'lost' ? lost_reason : null, cents, owner, proposal_notes.trim() || null, consent, consent, id);
+      image_consent_at=CASE WHEN ? THEN coalesce(image_consent_at, now()) ELSE NULL END, city=?, version=version+1 WHERE id=?`,
+      stage, event_date || null, follow_up || null, stage === 'lost' ? lost_reason : null, cents, owner, proposal_notes.trim() || null, consent, consent, place, id);
     const insert = (kind: string, detail: string) => tx.run('INSERT INTO history (opportunity_id,user_id,kind,detail) VALUES (?,?,?,?)', id, user.id, kind, detail);
     if (stage !== lead.stage) {
       const prior = stages[lead.stage as keyof typeof stages];
@@ -170,7 +173,7 @@ export async function createEvent(fields: Fields, user: User) {
   if (!normalized) throw new FormError('Informe um WhatsApp válido com DDD. Exemplo: (69) 99999-0000.', 'phone');
   if (!validDate(event_date)) throw new FormError('Informe a data do evento.', 'event_date');
   if (type && !eventTypes.includes(type)) throw new FormError('Selecione o tipo de evento.', 'type');
-  if (city.length > 100) throw new FormError('Use até 100 caracteres na cidade.', 'city');
+  if (city.length > 100) throw new FormError('Use até 100 caracteres no endereço da festa.', 'city');
   if (notes.length > 1500) throw new FormError('Use até 1.500 caracteres nas observações.', 'notes');
   if (!['confirmed', 'proposal'].includes(status)) throw new FormError('Escolha se o evento está confirmado ou reservado.', 'status');
   if (proposal && !/^\d{1,9}(?:[,.]\d{1,2})?$/.test(proposal)) throw new FormError('Informe um valor em reais, como 1200,50.', 'proposal');

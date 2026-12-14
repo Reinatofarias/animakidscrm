@@ -132,7 +132,7 @@ test('cadastro promocional, crianças, consentimento, WhatsApp e avisos', { time
   assert.equal(lead.slug, 'praca');
   const leadPage = await text('/crm/oportunidades/' + lead.id, admin);
   for (const expected of ['Leo Lima', 'Lia Lima', 'Luna Lima', 'Aguardando confirmação', 'versão ' + marketingConsent.version]) assert.ok(leadPage.includes(expected), 'Ficha sem ' + expected);
-  assert.match(await text('/crm?view=lista', admin), /Paula Lima/);
+  assert.match(await text('/crm/funil?view=lista', admin), /Paula Lima/);
 
   // Sem bloqueio de repetidos: o mesmo responsável pode se cadastrar de novo.
   const again = { ...family, ...hidden(await text('/praca')), child_name_0: 'Bia Lima', child_date_0: '2021-03-03', child_name_1: '', child_date_1: '', child_name_2: '', child_date_2: '' };
@@ -163,7 +163,7 @@ test('cadastro promocional, crianças, consentimento, WhatsApp e avisos', { time
     assert.match(board, new RegExp(`${who}</strong>[\\s\\S]*?aviso de ${lead} dias`), `${who} deveria ter aviso de ${lead} dias`);
   }
   assert.match(board, /Responsáveis/);
-  assert.match(board, /Paula Lima<\/strong>[\s\S]*?aviso de 30 dias/);
+  assert.match(board, /bday-main"><strong>Paula Lima<\/strong>/);
   const alerts = await count('birthday_alerts');
   assert.equal(alerts, 5);
   await text('/crm', admin);
@@ -174,7 +174,7 @@ test('cadastro promocional, crianças, consentimento, WhatsApp e avisos', { time
   assert.equal(Number(guardianAlert.contact_id), Number(paula.id));
   // "Feito" tira o aviso do painel.
   assert.equal((await post(`/crm/aniversarios/${guardianAlert.id}/feito`, {}, admin)).status, 303);
-  assert.doesNotMatch(await text('/crm', admin), /Paula Lima<\/strong>[\s\S]*?aviso de 30 dias/);
+  assert.doesNotMatch(await text('/crm', admin), /bday-main"><strong>Paula Lima<\/strong>/);
 
   // Retirar a autorização de ofertas.
   assert.equal((await post(`/crm/clientes/${maria.id}/ofertas/retirar`, {}, admin)).status, 303);

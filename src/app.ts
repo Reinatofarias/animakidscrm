@@ -8,10 +8,11 @@ import type { User } from './auth.ts';
 import { addEntry, financeMonth, removeEntry } from './finance.ts';
 import { closeBirthdayAlert, openBirthdayAlerts, syncBirthdayAlerts } from './reminders.ts';
 import { addBirthday, todayIso, createClient, getClient, listClients, removeBirthday, updateClient, upcomingBirthdays } from './clients.ts';
-import { canEdit, capture, createEvent, getLead, moveLead, selectLead, stages, updateLead, validDate } from './crm.ts';
+import { canEdit, capture, owners, createEvent, getLead, moveLead, selectLead, stages, updateLead, validDate } from './crm.ts';
 import type { Fields } from './crm.ts';
 import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
-import { account, agenda, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
+import { getOverview } from './overview.ts';
+import { account, agenda, overview, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
 import { imageTermPdf, proposalPdf, reportPdf } from './pdf.ts';
@@ -143,7 +144,7 @@ async function notifyLead(lead: NonNullable<Awaited<ReturnType<typeof capture>>>
   const configured = (process.env.NOTIFY_EMAIL || '').split(',').map(item => item.trim()).filter(Boolean);
   const to = configured.length ? configured : (await db.all("SELECT email FROM users WHERE active AND role='admin'")).map(row => String(row.email));
   const phone = lead.phone.replace(/^55(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3');
-  const lines = [`Nome: ${lead.name}`, `WhatsApp: ${phone}`, lead.city && `Cidade: ${lead.city}`, lead.date && `Data: ${lead.date.split('-').reverse().join('/')}`,
+  const lines = [`Nome: ${lead.name}`, `WhatsApp: ${phone}`, lead.city && `Endereço: ${lead.city}`, lead.date && `Data: ${lead.date.split('-').reverse().join('/')}`,
     lead.type && `Tipo: ${lead.type}`, `Página: ${lead.form}`, lead.link && `Link: ${lead.link}`, lead.source && `Canal: ${lead.source}`].filter(Boolean);
   await sendMail(to, `Novo lead: ${lead.name}`, `Chegou um novo pedido pelo site.\n\n${lines.join('\n')}\n\nAbrir no CRM: ${(config.publicUrl?.origin || origin)}/crm/oportunidades/${lead.id}`);
 }
@@ -156,7 +157,7 @@ const csvCell = (value: unknown) => {
 /** Planilha no formato do Excel em português: separador ponto e vírgula e BOM UTF-8. */
 function toCsv(rows: Record<string, unknown>[]) {
   const brDate = (value: unknown) => value ? String(value).slice(0, 10).split('-').reverse().join('/') : '';
-  const header = ['ID', 'Nome', 'WhatsApp', 'Cidade', 'Data do evento', 'Tipo', 'Etapa', 'Responsável', 'Valor da proposta', 'Próximo retorno', 'Página', 'Link', 'Canal (utm_source)', 'Campanha', 'Autorizou imagem', 'Entrada', 'Observações'];
+  const header = ['ID', 'Nome', 'WhatsApp', 'Endereço da festa', 'Data do evento', 'Tipo', 'Etapa', 'Responsável', 'Valor da proposta', 'Próximo retorno', 'Página', 'Link', 'Canal (utm_source)', 'Campanha', 'Autorizou imagem', 'Entrada', 'Observações'];
   const lines = rows.map(row => {
     const campaign = (typeof row.campaign === 'string' ? JSON.parse(row.campaign) : row.campaign || {}) as Record<string, string>;
     return [row.id, row.contact_name, row.phone, row.city, brDate(row.event_date), row.event_type, stages[row.stage as keyof typeof stages], row.owner || '',
@@ -173,7 +174,9 @@ const deletedNotice = (page: string, url: URL) => url.searchParams.get('excluido
 
 async function getReport(params: URLSearchParams) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
-  const defaultFrom = new Date(Date.now() - 89 * 86_400_000).toISOString().slice(0, 10);
+  // Padrão: últimos 3 meses (do dia 1º de dois meses atrás até hoje), igual ao atalho "3 meses".
+  const start = new Date(today.slice(0, 7) + '-01T12:00:00Z'); start.setUTCMonth(start.getUTCMonth() - 2);
+  const defaultFrom = start.toISOString().slice(0, 10);
   const from = validDate(params.get('from') || '') ? params.get('from')! : defaultFrom;
   const to = validDate(params.get('to') || '') ? params.get('to')! : today;
   const local = "(o.created_at AT TIME ZONE 'America/Sao_Paulo')::date";
@@ -375,11 +378,16 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       return redirect(res, '/crm/entrar');
     }
     if (method === 'GET' && path === '/crm') {
-      const { rows, totals } = await getDashboard(url.searchParams);
-      const list = url.searchParams.get('view') === 'lista';
+      // Endereços antigos do funil (/crm?view=lista, filtros) continuam funcionando.
+      if ([...url.searchParams.keys()].some(key => key !== 'excluido')) return redirect(res, '/crm/funil' + url.search);
       const today = todayIso();
-      if (!list) await syncBirthdayAlerts(today);
-      return html(res, deletedNotice(await dashboard(user, url.searchParams, rows, totals, list, list ? [] : await openBirthdayAlerts(today)), url));
+      await syncBirthdayAlerts(today);
+      const [data, alerts, people] = await Promise.all([getOverview(today), openBirthdayAlerts(today), user.role === 'admin' ? owners() : []]);
+      return html(res, deletedNotice(overview(user, data, alerts, today, people), url));
+    }
+    if (method === 'GET' && path === '/crm/funil') {
+      const { rows, totals } = await getDashboard(url.searchParams);
+      return html(res, deletedNotice(await dashboard(user, url.searchParams, rows, totals, url.searchParams.get('view') === 'lista'), url));
     }
     if (method === 'GET' && path === '/crm/menu') return html(res, menu(user));
     if (path === '/crm/conta') {
@@ -455,20 +463,23 @@ async function route(req: IncomingMessage, res: ServerResponse) {
         return res.writeHead(issue.status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: issue.message }));
       }
     }
-    if (method === 'GET' && path === '/crm/agenda') {
+    // Agenda: quadro do mês ou lista. Com erro no "Novo evento", a janela abre de novo com o que foi digitado.
+    const agendaScreen = async (params: URLSearchParams, values?: Record<string, string>, error?: { message: string; field?: string }) => {
       const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
-      const message = url.searchParams.has('criado') ? 'Evento salvo na agenda.' : '';
-      if (url.searchParams.get('ver') === 'lista') {
+      const message = params.has('criado') ? 'Evento salvo na agenda.' : '';
+      const people = user.role === 'admin' ? await owners() : [];
+      if (params.get('ver') === 'lista') {
         const rows = await db.all(selectLead + " WHERE o.stage='confirmed' AND o.event_date >= ? ORDER BY o.event_date, o.id", todayIso);
-        return html(res, agenda(user, rows, { list: true, month: todayIso.slice(0, 7), today: todayIso, message }));
+        return agenda(user, rows, { list: true, month: todayIso.slice(0, 7), today: todayIso, message, people, values, error });
       }
-      const asked = url.searchParams.get('mes') || '';
+      const asked = params.get('mes') || '';
       const month = /^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? asked : todayIso.slice(0, 7);
       // Mostra também os dias vizinhos que aparecem no quadro (até 6 dias antes e 14 depois).
       const rows = await db.all(selectLead + ` WHERE o.event_date BETWEEN (?::date - 6) AND ((?::date + interval '1 month')::date + 13)
         AND (o.stage = 'confirmed' OR o.stage IN ('proposal','negotiation')) ORDER BY o.event_date, o.stage = 'confirmed' DESC, o.id`, month + '-01', month + '-01');
-      return html(res, agenda(user, rows, { list: false, month, today: todayIso, message }));
-    }
+      return agenda(user, rows, { list: false, month, today: todayIso, message, people, values, error });
+    };
+    if (method === 'GET' && path === '/crm/agenda') return html(res, await agendaScreen(url.searchParams));
     if (path === '/crm/agenda/novo') {
       const safeBack = (value: string) => /^\/crm\/agenda(\?[\w=&.-]*)?$/.test(value) ? value : '/crm/agenda';
       if (method === 'GET') {
@@ -484,7 +495,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
         } catch (error) {
           const issue = error as FormError;
           if (!(issue instanceof FormError)) throw error;
-          return html(res, await eventForm(user, fields, back, { message: issue.message, field: issue.field }), 422);
+          return html(res, await agendaScreen(new URL(back, 'http://x').searchParams, fields, { message: issue.message, field: issue.field }), 422);
         }
         return redirect(res, '/crm/agenda?mes=' + fields.event_date.slice(0, 7) + '&criado=1');
       }
@@ -506,7 +517,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
           return redirect(res, `/crm/clientes/${id}?salvo=1`);
         } catch (error) {
           if (!(error instanceof FormError)) throw error;
-          return html(res, newClientPage(user, fields, { message: error.message, field: error.field }), 422);
+          return html(res, clientsPage(user, await listClients(''), await upcomingBirthdays(60), '', fields, { message: error.message, field: error.field }), 422);
         }
       }
     }
@@ -530,7 +541,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (erase && method === 'POST') {
       if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem excluir dados.');
       if ((await form(req)).confirm !== '1') throw httpError(422, 'Marque a confirmação para excluir.');
-      if (erase[1] === 'oportunidades') { await deleteLead(Number(erase[2])); return redirect(res, '/crm?excluido=1'); }
+      if (erase[1] === 'oportunidades') { await deleteLead(Number(erase[2])); return redirect(res, '/crm/funil?excluido=1'); }
       await deleteClient(Number(erase[2]));
       return redirect(res, '/crm/clientes?excluido=1');
     }

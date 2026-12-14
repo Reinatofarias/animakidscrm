@@ -29,19 +29,34 @@ export type FormConfig = {
 export type PageTexts = {
   sticker: string; card_title: string; card_subtitle: string; steps_enabled: boolean; steps: string[];
   video_enabled: boolean; thanks_title: string; thanks_button: string;
+  service_note: string; video_caption: string; unknown_date: string; image_consent: string; privacy_note: string;
+  birthday_hint: string; child_name: string; child_date: string; add_child: string; marketing_consent: string;
 };
 export const formKinds = { quote: 'Orçamento (vai para o funil de vendas)', signup: 'Cadastro promocional (responsável e crianças)' } as const;
 export type FormKind = keyof typeof formKinds;
+const sharedTexts = {
+  service_note: 'Atendemos somente em Rolim de Moura (RO).',
+  video_caption: 'Veja como é a carretinha (37 s, com som)',
+  unknown_date: 'Ainda não defini a data',
+  image_consent: 'Autorizo a Anima Kids Festa a publicar fotos e vídeos da festa em que as crianças apareçam.',
+  birthday_hint: 'A gente avisa você antes do próximo aniversário, para dar tempo de planejar a festa.',
+  child_name: 'Nome completo da criança', child_date: 'Data de nascimento', add_child: 'Adicionar outra criança',
+  marketing_consent: 'Autorizo a Anima Kids Festa a usar meus dados e os das crianças cadastradas para me enviar ofertas, novidades e comunicações promocionais pelo WhatsApp, inclusive lembretes de aniversário. Posso cancelar quando quiser.'
+};
 export const textDefaults: Record<FormKind, PageTexts> = {
   quote: {
+    ...sharedTexts,
     sticker: 'A diversão vai até você!', card_title: 'Peça seu orçamento', card_subtitle: 'Sem compromisso. A resposta chega pelo WhatsApp.',
     steps_enabled: true, steps: ['Você envia os dados da festa', 'A equipe consulta a disponibilidade', 'Você recebe a proposta pelo WhatsApp'],
-    video_enabled: true, thanks_title: 'Pedido recebido!', thanks_button: 'Falar agora no WhatsApp'
+    video_enabled: true, thanks_title: 'Pedido recebido!', thanks_button: 'Falar agora no WhatsApp',
+    privacy_note: 'Usamos seus dados só para responder a este pedido e, se você autorizar, para lembrar o próximo aniversário.'
   },
   signup: {
+    ...sharedTexts,
     sticker: 'Cadastro Anima Kids', card_title: 'Faça seu cadastro', card_subtitle: 'Leva menos de 2 minutos.',
     steps_enabled: false, steps: ['Você faz o cadastro', 'Confirma seu WhatsApp', 'Recebe as ofertas e o benefício'],
-    video_enabled: false, thanks_title: 'Cadastro feito!', thanks_button: 'Confirmar meu WhatsApp'
+    video_enabled: false, thanks_title: 'Cadastro feito!', thanks_button: 'Confirmar meu WhatsApp',
+    privacy_note: 'Seus dados ficam só com a Anima Kids Festa e você pode pedir para sair da lista a qualquer momento pelo WhatsApp.'
   }
 };
 /** Textos da página com os padrões do tipo preenchendo o que não foi editado. */
@@ -123,7 +138,8 @@ export async function formFromFields(fields: Record<string, string>, current?: C
       name: text(fields, 'label_name', 'Pergunta do nome', 2, 120),
       phone: text(fields, 'label_phone', 'Pergunta do WhatsApp', 2, 120)
     },
-    city: { enabled: fields.city_enabled === '1', required: fields.city_required === '1', label: text(fields, 'city_label', 'Pergunta da cidade', 2, 120) },
+    // A carretinha atende só em Rolim de Moura: a página não pergunta a cidade.
+    city: { enabled: false, required: false, label: 'Cidade do evento' },
     date: { enabled: fields.date_enabled === '1', required: fields.date_required === '1', label: text(fields, 'date_label', 'Pergunta da data', 2, 120) },
     type: { enabled: fields.type_enabled === '1', required: fields.type_required === '1', label: text(fields, 'type_label', 'Pergunta do tipo de evento', 2, 120), options: typeOptions },
     notes: { enabled: fields.notes_enabled === '1', label: text(fields, 'notes_label', 'Pergunta das observações', 2, 120) },
@@ -136,7 +152,17 @@ export async function formFromFields(fields: Record<string, string>, current?: C
       steps: [0, 1, 2].map(index => text(fields, `text_step_${index}`, `Passo ${index + 1}`, 0, 80)),
       video_enabled: fields.video_enabled === '1',
       thanks_title: text(fields, 'text_thanks_title', 'Título após o envio', 0, 60),
-      thanks_button: text(fields, 'text_thanks_button', 'Botão após o envio', 0, 60)
+      thanks_button: text(fields, 'text_thanks_button', 'Botão após o envio', 0, 60),
+      service_note: text(fields, 'text_service_note', 'Aviso de onde atendemos', 0, 140),
+      video_caption: text(fields, 'text_video_caption', 'Legenda do vídeo', 0, 80),
+      unknown_date: text(fields, 'text_unknown_date', 'Opção sem data definida', 0, 60),
+      image_consent: text(fields, 'text_image_consent', 'Autorização de imagem', 0, 300),
+      privacy_note: text(fields, 'text_privacy_note', 'Aviso de privacidade', 0, 300),
+      birthday_hint: text(fields, 'text_birthday_hint', 'Explicação do lembrete de aniversário', 0, 200),
+      child_name: text(fields, 'text_child_name', 'Pergunta do nome da criança', 0, 80),
+      child_date: text(fields, 'text_child_date', 'Pergunta da data de nascimento', 0, 80),
+      add_child: text(fields, 'text_add_child', 'Botão de adicionar criança', 0, 60),
+      marketing_consent: text(fields, 'text_marketing_consent', 'Autorização para ofertas', 0, 500)
     },
     questions: []
   };
