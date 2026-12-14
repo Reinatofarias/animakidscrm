@@ -73,3 +73,42 @@ test('ecossistema: proposta com aceite, Pix do sinal e datas ocupadas', { timeou
   // Pdf público da proposta.
   assert.equal((await request('/proposta/' + token + '/proposta.pdf')).headers.get('content-type'), 'application/pdf');
 });
+
+test('ecossistema: ficha da equipe, ficha do dia, contrato e recibo', { timeout: 30000 }, async t => {
+  const { one, post, text, signIn, request } = await startApp(t);
+  const admin = await signIn('admin');
+  const day = plusDays(10);
+  assert.equal((await post('/crm/agenda/novo', { name: 'Elisa Rocha', phone: '69999994444', event_date: day, status: 'confirmed', proposal: '1500', back: '/crm/agenda' }, admin)).status, 303);
+  const lead = await one("SELECT id, version FROM opportunities WHERE contact_name='Elisa Rocha'");
+  await one(`UPDATE opportunities SET city='Rua das Flores, 120 - Centro' WHERE id=${lead.id}`);
+  let page = await text('/crm/oportunidades/' + lead.id, admin);
+  assert.match(page, /Ficha da equipe/);
+  assert.match(page, /google\.com\/maps\/search\/\?api=1&amp;query=Rua%20das%20Flores/);
+  assert.match(page, /Checklist 0\/7/);
+  // Hora inválida volta com erro.
+  assert.equal((await post(`/crm/oportunidades/${lead.id}/ficha`, { setup_time: '25:00' }, admin)).status, 422);
+  assert.equal((await post(`/crm/oportunidades/${lead.id}/ficha`, { setup_time: '13:30', start_time: '15:00', crew: 'Matheus e Ana', check_0: '1', check_2: '1' }, admin)).status, 303);
+  const saved = await one('SELECT setup_time, start_time, crew, checklist FROM opportunities WHERE id=' + lead.id);
+  assert.equal(saved.setup_time, '13:30');
+  assert.equal(saved.crew, 'Matheus e Ana');
+  assert.deepEqual(Object.keys(saved.checklist).length, 2);
+  page = await text('/crm/oportunidades/' + lead.id, admin);
+  assert.match(page, /Checklist 2\/7/);
+  assert.match(page, /Contrato/);
+  // Ficha do dia.
+  const sheet = await text('/crm/ficha?dia=' + day, admin);
+  assert.match(sheet, /Elisa Rocha/);
+  assert.match(sheet, /Chegada 13:30/);
+  assert.match(sheet, /Matheus e Ana/);
+  assert.match(await text('/crm/ficha?dia=2020-01-01', admin), /Nenhum evento confirmado/);
+  // Contrato em PDF; recibo só depois de um recebimento.
+  assert.equal((await request(`/crm/oportunidades/${lead.id}/contrato.pdf`, { headers: { cookie: admin } })).headers.get('content-type'), 'application/pdf');
+  assert.equal((await request(`/crm/oportunidades/${lead.id}/recibo.pdf`, { headers: { cookie: admin } })).status, 404);
+  assert.equal((await post(`/crm/oportunidades/${lead.id}/financeiro`, { kind: 'in', amount: '450', paid_on: plusDays(0), category: 'Sinal', method: 'Pix' }, admin)).status, 303);
+  const receipt = await request(`/crm/oportunidades/${lead.id}/recibo.pdf`, { headers: { cookie: admin } });
+  assert.equal(receipt.headers.get('content-type'), 'application/pdf');
+  assert.match(await text('/crm/oportunidades/' + lead.id, admin), /Recibo dos pagamentos/);
+  // Checklist editável em Configurações.
+  assert.equal((await post('/crm/configuracoes', { checklist_items: 'Item A\nItem B' }, admin)).status, 303);
+  assert.match(await text('/crm/oportunidades/' + lead.id, admin), /Checklist 0\/2/);
+});

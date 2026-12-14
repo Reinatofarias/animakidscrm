@@ -28,7 +28,9 @@ export const settingDefaults = {
   referral_reward: 'R$ 50 de desconto na próxima festa',
   company_name: 'Anima Kids Festa',
   company_doc: '',
-  company_address: 'Rolim de Moura (RO)'
+  company_address: 'Rolim de Moura (RO)',
+  checklist_items: 'Carretinha revisada e limpa\nExtensão e adaptador de tomada\nTapetes e cones\nKit de limpeza\nPulseiras e cronômetro\nTermo de imagem impresso\nFotos e vídeo da festa',
+  contract_clauses: 'A data fica reservada após o pagamento do sinal.\nO restante deve ser pago até o dia do evento.\nO cliente garante espaço plano e uma tomada 220 V a até 20 metros do local da montagem.\nAs crianças brincam sob supervisão dos monitores e dos responsáveis.\nEm caso de chuva forte ou risco à segurança, o horário pode ser remarcado em comum acordo.\nCancelamento com menos de 7 dias do evento: o sinal não é devolvido.'
 };
 export type Settings = typeof settingDefaults;
 export type SettingKey = keyof Settings;

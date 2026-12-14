@@ -16,6 +16,7 @@ import type { financeMonth } from './finance.ts';
 import { defaultFormConfig } from './defaults.ts';
 import { fillMessage, getSettings, settingDefaults as settingDefaultsView } from './settings.ts';
 import { depositOf, depositPix, ensureProposalToken } from './proposal.ts';
+import { checkedItems, checklistItems, mapUrl } from './ficha.ts';
 import type { Settings } from './settings.ts';
 import { barList, columnChart, monthShort } from './charts.ts';
 import type { TrackedLink } from './links.ts';
@@ -649,7 +650,8 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
     <label class="check"><input type="checkbox" name="image_consent" value="1"${checked(values ? values.image_consent === '1' : row.image_consent)}> Cliente autorizou o uso de imagem</label></div></details>
   <button class="button button-primary button-block">Salvar</button></form>`;
   return layout('Oportunidade', `${pageHead(h(row.contact_name), `${stageBadge(row.stage)} <span>${row.form_kind === 'signup' ? 'Cadastro promocional' : date(row.event_date)}</span>${row.follow_up && !['confirmed', 'lost'].includes(row.stage) ? ` · <span>Retorno em ${date(row.follow_up)}</span>` : ''}`,
-    `<a class="button button-ghost" href="/crm/oportunidades/${row.id}/proposta.pdf" download>${icon('download')} Proposta PDF</a>${whatsMenu(row, user, settings, extras)}`, ['/crm/funil', 'Funil'])}${alert(error)}
+    `<details class="more-filters doc-menu"><summary class="button button-ghost">${icon('download')} Documentos</summary><div class="popover menu-list"><p class="menu-title">PDFs deste evento</p>
+      <a href="/crm/oportunidades/${row.id}/proposta.pdf" download>${icon('download')} Proposta</a><a href="/crm/oportunidades/${row.id}/contrato.pdf" download>${icon('download')} Contrato</a>${entries.some(item => item.kind === 'in') ? `<a href="/crm/oportunidades/${row.id}/recibo.pdf" download>${icon('download')} Recibo dos pagamentos</a>` : ''}<a href="/crm/oportunidades/${row.id}/termo-imagem.pdf" download>${icon('download')} Termo de uso de imagem</a></div></details>${whatsMenu(row, user, settings, extras)}`, ['/crm/funil', 'Funil'])}${alert(error)}
   <div class="detail-grid"><div class="stack">
     <section class="card"><h2>Contato e evento</h2><dl class="facts"><dt>WhatsApp</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">${h(phoneLabel(row.phone))}</a>${row.contact_id ? ` · <a href="/crm/clientes/${row.contact_id}">ficha do cliente</a>` : ''}</dd>${signupFacts || `<dt>Evento</dt><dd>${h(row.event_type || 'Tipo a definir')} · ${date(row.event_date)}${row.city ? ' · ' + h(row.city) : ''}</dd>`}${editable ? '' : `<dt>Responsável</dt><dd>${h(row.owner || 'Sem responsável')}</dd><dt>Proposta</dt><dd>${money(row.proposal_cents)}</dd>`}${row.lost_reason ? `<dt>Motivo da perda</dt><dd>${h(row.lost_reason)}</dd>` : ''}${row.notes ? `<dt>Observações</dt><dd class="preserve">${h(row.notes)}</dd>` : ''}<dt>Uso de imagem</dt><dd>${row.image_consent ? `Autorizado${row.image_consent_at ? ' em ' + timestamp(row.image_consent_at).slice(0, 10) : ''}` : 'Não autorizado'} · <a href="/crm/oportunidades/${row.id}/termo-imagem.pdf" download>termo em PDF</a></dd><dt>Origem</dt><dd>${h(row.link_name ? 'Link ' + row.link_name : origin)}${row.form_name && row.origin !== '/' ? '' : row.form_name ? ' · ' + h(row.form_name) : ''}${campaign ? ` <details class="tech inline"><summary>UTM</summary><dl>${campaign}</dl></details>` : ''}</dd></dl></section>
     <section class="card proposal-status" id="proposta"><div class="card-title"><h2>${icon('send')} Proposta para o cliente</h2>${row.accepted_at ? `<span class="tag tag-ok">${icon('check')} Aceita em ${timestamp(row.accepted_at)}</span>` : '<span class="tag">Ainda não aceita</span>'}</div>
@@ -657,6 +659,7 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
       <div class="copy-row"><input readonly value="${h(proposalLink)}" aria-label="Link da proposta" data-copy-source><button class="button button-ghost small" type="button" data-copy>Copiar link</button><a class="button button-ghost small" href="${h(proposalLink)}" target="_blank" rel="noopener">${icon('external')} Ver</a></div>
       ${pix ? `<p class="muted small-note">Sinal: <strong>${money(depositOf(row, settings))}</strong> (${h(settings.deposit_percent)}% do valor). Quando o Pix cair, lance o recebimento no Financeiro abaixo.</p>` : user.role === 'admin' ? '<p class="muted small-note">Para o cliente pagar o sinal por Pix na proposta, cadastre a chave em <a href="/crm/configuracoes#pix">Configurações</a>.</p>' : ''}
       ${row.accepted_at ? `<p class="muted small-note">Comprovante do aceite: ${timestamp(row.accepted_at)} · IP ${h(row.accepted_ip || '—')} · ${h(String(row.accepted_agent || '').slice(0, 80))}</p>` : ''}</section>
+    ${row.form_kind === 'signup' ? '' : sheetCard(user, row, settings, editable)}
     ${financeCard(user, row, entries)}
     ${answers ? `<section class="card"><h2>Respostas da página</h2><dl>${answers}</dl></section>` : ''}
     <section class="card"><h2>Histórico</h2><ol class="timeline">${history.slice(0, 5).map(historyItem).join('')}</ol>${history.length > 5 ? `<details class="more"><summary>Ver mais ${history.length - 5}</summary><ol class="timeline">${history.slice(5).map(historyItem).join('')}</ol></details>` : ''}</section></div>
@@ -665,6 +668,46 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
 }
 
 const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+
+/** Ficha da equipe na oportunidade: horários, monitores, endereço com mapa e checklist. */
+function sheetCard(user: User, row: Lead, settings: Settings, editable: boolean) {
+  const items = checklistItems(settings);
+  const marked = checkedItems(row.checklist);
+  const done = items.filter(item => marked[item]).length;
+  const map = mapUrl(row.city);
+  const place = row.city ? `<a href="${h(map)}" target="_blank" rel="noopener noreferrer">${icon('pin')} ${h(row.city)}</a> <span class="muted">· abrir no mapa</span>` : '<span class="muted">Informe o endereço da festa em "Atualizar atendimento".</span>';
+  const head = `<div class="card-title"><h2>${icon('truck')} Ficha da equipe</h2><span class="tag${items.length && done === items.length ? ' tag-ok' : ''}">Checklist ${done}/${items.length}</span></div>`;
+  if (!editable) return `<section class="card sheet-card" id="ficha">${head}<dl class="facts"><dt>Endereço</dt><dd>${place}</dd><dt>Chegada</dt><dd>${h(row.setup_time || 'A combinar')}</dd><dt>Início</dt><dd>${h(row.start_time || 'A combinar')}</dd><dt>Monitores</dt><dd>${h(row.crew || '—')}</dd></dl></section>`;
+  return `<section class="card sheet-card" id="ficha">${head}
+    <p class="sheet-place">${place}</p>
+    <form class="fields" method="post" action="/crm/oportunidades/${row.id}/ficha" data-dirty-watch>
+      <div class="field-trio"><label>Chegada da equipe<input type="time" name="setup_time" value="${h(row.setup_time)}"></label>
+      <label>Início da festa<input type="time" name="start_time" value="${h(row.start_time)}"></label>
+      <label>Monitores<input name="crew" maxlength="200" placeholder="Ex.: Matheus e Ana" value="${h(row.crew)}"></label></div>
+      ${items.length ? `<fieldset class="checklist"><legend>Checklist do evento</legend>${items.map((item, index) => `<label class="check"><input type="checkbox" name="check_${index}" value="1"${checked(marked[item])}> ${h(item)}</label>`).join('')}</fieldset>` : ''}
+      <div class="modal-actions">${row.event_date ? `<a class="button button-ghost small" href="/crm/ficha?dia=${h(String(row.event_date).slice(0, 10))}">${icon('list')} Ficha do dia</a>` : ''}<button class="button button-primary small">${icon('check')} Salvar ficha</button></div>
+    </form>${user.role === 'admin' ? '<p class="muted small-note"><a href="/crm/configuracoes#ficha">Editar itens do checklist</a></p>' : ''}</section>`;
+}
+
+/** Ficha do dia: todos os eventos confirmados da data, prontos para a equipe (e para imprimir). */
+export function daySheetPage(user: User, day: string, rows: Row[], settings: Settings) {
+  const items = checklistItems(settings);
+  const shift = (delta: number) => new Date(Date.parse(day + 'T12:00:00Z') + delta * 86_400_000).toISOString().slice(0, 10);
+  const weekday = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(day + 'T12:00:00Z'));
+  const actions = `<form class="day-picker" method="get" action="/crm/ficha"><a class="button button-ghost small" href="/crm/ficha?dia=${shift(-1)}" aria-label="Dia anterior">‹</a><input type="date" name="dia" value="${h(day)}" data-autosubmit aria-label="Escolher o dia"><a class="button button-ghost small" href="/crm/ficha?dia=${shift(1)}" aria-label="Próximo dia">›</a></form><button class="button button-ghost" type="button" data-print>${icon('download')} Imprimir</button>`;
+  const cards = rows.map(row => {
+    const marked = checkedItems(row.checklist);
+    return `<article class="card day-sheet"><header class="card-title"><h2><a href="/crm/oportunidades/${row.id}#ficha">${h(row.contact_name)}</a></h2><span class="tag">${h(row.event_type || 'Evento')}</span></header>
+      <dl class="facts"><dt>Horário</dt><dd>${row.setup_time ? 'Chegada ' + h(row.setup_time) : 'Chegada a combinar'}${row.start_time ? ' · início ' + h(row.start_time) : ''}</dd>
+      <dt>Endereço</dt><dd>${row.city ? `<a href="${h(mapUrl(row.city))}" target="_blank" rel="noopener noreferrer">${icon('pin')} ${h(row.city)}</a>` : 'Não informado'}</dd>
+      <dt>Contato</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">${h(phoneLabel(row.phone))}</a></dd>
+      <dt>Monitores</dt><dd>${h(row.crew || '—')}</dd><dt>Responsável</dt><dd>${h(row.owner || '—')}</dd>
+      ${row.notes ? `<dt>Observações</dt><dd class="preserve">${h(row.notes)}</dd>` : ''}</dl>
+      ${items.length ? `<ul class="check-print">${items.map(item => `<li class="${marked[item] ? 'is-done' : ''}">${marked[item] ? icon('check') : '<span class="box"></span>'} ${h(item)}</li>`).join('')}</ul>` : ''}</article>`;
+  }).join('');
+  return layout('Ficha do dia', `${pageHead('Ficha do dia', h(weekday.charAt(0).toUpperCase() + weekday.slice(1)) + ` · ${rows.length} evento${rows.length === 1 ? '' : 's'} confirmado${rows.length === 1 ? '' : 's'}`, actions, ['/crm/agenda', 'Agenda'])}
+    ${rows.length ? `<div class="day-sheets">${cards}</div>` : '<p class="card empty">Nenhum evento confirmado neste dia. Use as setas para ver outro dia.</p>'}`, user);
+}
 
 /** Formulário de lançamento (recebimento ou despesa). */
 function entryForm(action: string, values: Record<string, string> = {}, error?: FieldIssue, inModal = false) {
@@ -703,6 +746,7 @@ function financeCard(user: User, row: Lead, entries: Row[]) {
       <div class="ok"><small>Recebido</small><strong>${money(received)}</strong></div>
       <div class="${due ? 'warn' : 'ok'}"><small>Falta receber</small><strong>${due == null ? '—' : money(due)}</strong></div>
 </div>
+    ${received ? `<p class="small-note"><a href="${path}/recibo.pdf" download>${icon('download')} Recibo dos pagamentos (PDF)</a></p>` : ''}
     ${spent ? `<p class="muted small-note">Despesas do evento: <strong>${money(spent)}</strong> · Lucro até agora: <strong>${money(received - spent)}</strong></p>` : ''}
     ${total == null ? '<p class="muted small-note">Informe o valor da proposta para ver quanto falta receber.</p>' : ''}
     ${entryRows(entries, user, path + '#financeiro')}
@@ -833,7 +877,7 @@ export function agenda(user: User, rows: Lead[], view: AgendaView) {
   const { list, month, today } = view;
   const query = (extra: string) => '/crm/agenda?' + extra;
   const actions = `<div class="segmented"><a href="${query('mes=' + month)}"${list ? '' : ' aria-current="page"'}>${icon('calendar')} Quadro</a><a href="${query('ver=lista')}"${list ? ' aria-current="page"' : ''}>${icon('list')} Lista</a></div>
-    ${opener('novo-evento', 'Novo evento')}`;
+    <a class="button button-ghost" href="/crm/ficha">${icon('truck')} Ficha do dia</a>${opener('novo-evento', 'Novo evento')}`;
   const back = list ? '/crm/agenda?ver=lista' : '/crm/agenda?mes=' + month;
   const notice = (view.message ? `<p class="notice" role="status">${h(view.message)}</p>` : '') + eventModal(user, view.people || [], view.values || {}, back, view.error);
   if (list) return layout('Agenda', `${pageHead('Agenda', 'Eventos confirmados de hoje em diante.', actions)}${notice}${agendaList(rows)}`, user);
@@ -1174,7 +1218,7 @@ export function configPage(user: User, values: Record<string, string>, saved = f
   const field = (key: keyof Settings, label: string, hint = '', extra = '') => `<label>${label}${hint ? ` <span class="optional">${hint}</span>` : ''}<input name="${key}" value="${h(values[key])}"${extra}></label>`;
   const area = (key: keyof Settings, label: string) => `<label>${label}<textarea name="${key}" rows="3" maxlength="2000">${h(values[key])}</textarea></label>`;
   const block = (id: string, iconName: string, title: string, hint: string, body: string) => `<section class="panel" id="${id}"><header class="panel-head"><span><h2>${icon(iconName)} ${title}</h2><small class="muted">${hint}</small></span></header><div class="panel-body fields">${body}</div></section>`;
-  return layout('Configurações', `${pageHead('Configurações', 'Mensagens prontas, metas, Pix do sinal, pós-festa, indicação e dados da empresa.')}
+  return layout('Configurações', `${pageHead('Configurações', 'Mensagens prontas, metas, Pix do sinal, pós-festa, indicação, contrato e checklist da equipe.')}
   ${saved ? '<p class="notice" role="status">Configurações salvas.</p>' : ''}${alert(error)}
   <form class="stack editor-form" method="post" action="/crm/configuracoes" data-dirty-watch>
     ${block('mensagens', 'chat', 'Mensagens prontas do WhatsApp', 'Use {cliente}, {data}, {valor}, {sinal}, {atendente}, {link}, {pix}, {avaliacao}, {indicacao} e {premio}.', `
@@ -1188,9 +1232,12 @@ export function configPage(user: User, values: Record<string, string>, saved = f
     ${block('posfesta', 'heart', 'Pós-festa e indicação', 'No dia seguinte à festa, o Painel lembra de pedir a avaliação.', `
       ${field('google_review_url', 'Link de avaliação do Google', '(começa com https://)', ' maxlength="300" placeholder="https://g.page/r/..."')}
       ${field('referral_reward', 'Prêmio de quem indica', '', ' maxlength="120"')}`)}
-    ${block('empresa', 'layout', 'Dados da empresa', 'Vão no contrato e no recibo.', `
+    ${block('empresa', 'layout', 'Dados da empresa e contrato', 'Vão no contrato e no recibo em PDF.', `
       <div class="field-pair">${field('company_name', 'Nome ou razão social', '', ' maxlength="120"')}${field('company_doc', 'CNPJ ou CPF', '', ' maxlength="20"')}</div>
-      ${field('company_address', 'Endereço', '', ' maxlength="200"')}`)}
+      ${field('company_address', 'Endereço', '', ' maxlength="200"')}
+      <label>Cláusulas do contrato <span class="optional">(uma por linha)</span><textarea name="contract_clauses" rows="6" maxlength="2000">${h(values.contract_clauses)}</textarea></label>`)}
+    ${block('ficha', 'truck', 'Ficha da equipe', 'O checklist aparece em cada evento e na Ficha do dia.', `
+      <label>Itens do checklist <span class="optional">(um por linha, até 30)</span><textarea name="checklist_items" rows="7" maxlength="2000">${h(values.checklist_items)}</textarea></label>`)}
     <div class="save-bar"><span class="save-state" data-save-state>Tudo salvo</span><button class="button button-primary">Salvar configurações</button></div>
   </form>`, user);
 }

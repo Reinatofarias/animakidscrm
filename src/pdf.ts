@@ -143,6 +143,72 @@ export async function imageTermPdf(lead: Row) {
   return w.doc.save();
 }
 
+const stamp = (value: unknown) => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date(String(value)));
+const lines = (text: string) => text.split('\n').map(item => item.trim()).filter(Boolean);
+const companyLine = (settings: Settings) => [settings.company_name, settings.company_doc && 'CPF/CNPJ ' + settings.company_doc, settings.company_address].filter(Boolean).join(', ');
+
+function signatures(w: Writer, left: string, right: string) {
+  w.space(40); w.ensure(60);
+  const half = (A4[0] - margin * 2 - 30) / 2;
+  w.page.drawLine({ start: { x: margin, y: w.y }, end: { x: margin + half, y: w.y }, thickness: .8, color: navy });
+  w.page.drawLine({ start: { x: A4[0] - margin - half, y: w.y }, end: { x: A4[0] - margin, y: w.y }, thickness: .8, color: navy });
+  w.y -= 14;
+  w.page.drawText(w.safe(left), { x: margin, y: w.y, size: 9.5, font: w.regular, color: gray });
+  w.page.drawText(w.safe(right), { x: A4[0] - margin - half, y: w.y, size: 9.5, font: w.regular, color: gray });
+}
+
+/** Contrato de locação da carretinha, com os dados do evento, valores e o registro do aceite eletrônico. */
+export async function contractPdf(lead: Row, settings: Settings, received: number, deposit: number) {
+  const w = await start('Contrato de prestação de serviço', `Contrato nº ${lead.id} · ${brand.name}`);
+  w.text('Partes', { size: 12.5, font: w.bold }); w.space(4);
+  w.text(`CONTRATADA: ${companyLine(settings)}.`, { size: 10.5, gap: 5 });
+  w.text(`CONTRATANTE: ${lead.contact_name}, WhatsApp ${phone(lead.phone)}, CPF ____________________.`, { size: 10.5, gap: 5 });
+  w.space(8); w.text('Evento', { size: 12.5, font: w.bold }); w.space(4);
+  w.pair('Tipo', String(lead.event_type || 'A definir')); w.pair('Data', brDate(lead.event_date));
+  w.pair('Horário', [lead.setup_time && 'chegada da equipe ' + lead.setup_time, lead.start_time && 'início ' + lead.start_time].filter(Boolean).join(' · ') || 'A combinar');
+  w.pair('Local', (lead.city ? String(lead.city) + ', ' : '') + brand.serviceArea);
+  w.space(8); w.text('Serviço contratado', { size: 12.5, font: w.bold }); w.space(4);
+  for (const item of lines(String(lead.proposal_notes || settings.proposal_included))) w.text('•  ' + item, { size: 10.5, indent: 6 });
+  w.space(8); w.text('Valores', { size: 12.5, font: w.bold }); w.space(4);
+  w.pair('Valor total', money(lead.proposal_cents));
+  if (deposit) w.pair('Sinal', money(deposit) + ` (${settings.deposit_percent}%)`);
+  w.pair('Já recebido', money(received));
+  if (lead.proposal_cents != null) w.pair('Saldo', money(Math.max(Number(lead.proposal_cents) - received, 0)));
+  w.space(8); w.text('Condições', { size: 12.5, font: w.bold }); w.space(4);
+  lines(settings.contract_clauses + '\n' + settings.proposal_conditions).forEach((item, index) => w.text(`${index + 1}. ${item}`, { size: 10.5, gap: 5, indent: 4 }));
+  if (lead.accepted_at) {
+    w.space(8); w.text('Aceite eletrônico', { size: 12.5, font: w.bold }); w.space(4);
+    w.text(`A proposta foi aceita pelo link enviado ao WhatsApp do contratante em ${stamp(lead.accepted_at)} (horário de Brasília), pelo IP ${lead.accepted_ip || '-'}, no aparelho: ${String(lead.accepted_agent || '-').slice(0, 160)}.`, { size: 9.5, color: gray });
+  }
+  w.space(10); w.text(`${settings.company_address || brand.serviceArea}, ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeZone: 'America/Sao_Paulo' }).format(new Date())}.`, { size: 10.5 });
+  signatures(w, settings.company_name || brand.name, String(lead.contact_name));
+  footer(w);
+  return w.doc.save();
+}
+
+/** Recibo dos pagamentos recebidos do evento (ou de um pagamento só). */
+export async function receiptPdf(lead: Row, settings: Settings, payments: Row[]) {
+  const total = payments.reduce((sum, item) => sum + Number(item.amount_cents), 0);
+  const w = await start('Recibo', `Evento nº ${lead.id} · emitido em ${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(new Date())}`);
+  w.ensure(60);
+  w.page.drawRectangle({ x: margin, y: w.y - 46, width: A4[0] - margin * 2, height: 46, color: rgb(.96, .97, 1), borderColor: line, borderWidth: 1 });
+  w.page.drawText('Valor recebido', { x: margin + 14, y: w.y - 28, size: 11, font: w.regular, color: gray });
+  const value = w.safe(money(total), w.bold);
+  w.page.drawText(value, { x: A4[0] - margin - 14 - w.bold.widthOfTextAtSize(value, 18), y: w.y - 31, size: 18, font: w.bold, color: navy });
+  w.y -= 62;
+  w.text(`Recebemos de ${lead.contact_name} a quantia de ${money(total)}, referente à locação da carretinha ${brand.name} para o evento de ${brDate(lead.event_date)}${lead.city ? ', em ' + lead.city : ''}.`, { size: 10.5, gap: 5 });
+  w.space(8); w.text('Pagamentos', { size: 12.5, font: w.bold }); w.space(4);
+  for (const item of payments) w.pair(brDate(item.paid_on), `${money(item.amount_cents)} · ${item.category}${item.method ? ' · ' + item.method : ''}${item.description ? ' · ' + item.description : ''}`);
+  if (lead.proposal_cents != null) {
+    w.space(6); w.pair('Valor do contrato', money(lead.proposal_cents));
+    w.pair('Saldo a pagar', money(Math.max(Number(lead.proposal_cents) - total, 0)));
+  }
+  w.space(10); w.text(`Emitido por ${companyLine(settings)}.`, { size: 10.5 });
+  signatures(w, settings.company_name || brand.name, 'Data');
+  footer(w);
+  return w.doc.save();
+}
+
 const blue = rgb(59 / 255, 91 / 255, 219 / 255);
 const soft = rgb(.93, .94, .96);
 

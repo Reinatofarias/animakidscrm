@@ -308,3 +308,6 @@ document.addEventListener('click', async event => {
   try { await navigator.clipboard.writeText(source.value); } catch { source.select(); document.execCommand('copy'); }
   const old = button.textContent; button.textContent = 'Copiado!'; setTimeout(() => { button.textContent = old; }, 1600);
 });
+
+// Ficha do dia: botão Imprimir.
+document.querySelectorAll('[data-print]').forEach(button => button.addEventListener('click', () => window.print()));

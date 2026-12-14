@@ -5,7 +5,7 @@ import { brand, config } from './config.ts';
 import { db, fold } from './db.ts';
 import { allowLogin, authenticate, checkPassword, clearLogin, createReset, currentUser, endSession, hashPassword, newSession, resetUser, setPassword, validAccount, validPassword } from './auth.ts';
 import type { User } from './auth.ts';
-import { addEntry, financeMonth, removeEntry } from './finance.ts';
+import { addEntry, entriesOf, financeMonth, removeEntry } from './finance.ts';
 import { closeBirthdayAlert, openBirthdayAlerts, syncBirthdayAlerts } from './reminders.ts';
 import { addBirthday, todayIso, createClient, getClient, listClients, removeBirthday, updateClient, upcomingBirthdays } from './clients.ts';
 import { canEdit, capture, owners, createEvent, getLead, moveLead, selectLead, stages, updateLead, validDate } from './crm.ts';
@@ -13,10 +13,11 @@ import type { Fields } from './crm.ts';
 import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
 import { getOverview } from './overview.ts';
 import { acceptProposal, busyDates, depositOf, depositPix, leadByToken } from './proposal.ts';
-import { account, agenda, overview, configPage, proposalPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
+import { account, agenda, overview, configPage, daySheetPage, proposalPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
-import { imageTermPdf, proposalPdf, reportPdf } from './pdf.ts';
+import { contractPdf, imageTermPdf, proposalPdf, receiptPdf, reportPdf } from './pdf.ts';
+import { daySheets, saveSheet } from './ficha.ts';
 import { monthShort } from './charts.ts';
 import { revokeMarketing, setWhatsappStatus, signup } from './signup.ts';
 import type { WhatsappStatus } from './signup.ts';
@@ -484,14 +485,50 @@ async function route(req: IncomingMessage, res: ServerResponse) {
         return problem ? html(res, settingsPage(user, fields, false, problem), 422) : redirect(res, '/crm/ajustes?salvo=1');
       }
     }
-    const document = path.match(/^\/crm\/oportunidades\/([1-9][0-9]{0,14})\/(proposta|termo-imagem)\.pdf$/);
+    const document = path.match(/^\/crm\/oportunidades\/([1-9][0-9]{0,14})\/(proposta|termo-imagem|contrato|recibo)\.pdf$/);
     if (document && method === 'GET') {
       const lead = await getLead(Number(document[1]));
       if (!lead) throw httpError(404, 'Oportunidade não encontrada.');
-      const bytes = document[2] === 'proposta' ? await proposalPdf(lead, await getSettings(), user.name) : await imageTermPdf(lead);
-      const file = `${document[2]}-${String(lead.contact_name).normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}.pdf`;
+      const settings = await getSettings();
+      const kind = document[2];
+      let bytes: Uint8Array;
+      if (kind === 'proposta') bytes = await proposalPdf(lead, settings, user.name);
+      else if (kind === 'termo-imagem') bytes = await imageTermPdf(lead);
+      else {
+        const payments = (await entriesOf(Number(lead.id))).filter(item => item.kind === 'in');
+        const received = payments.reduce((sum, item) => sum + Number(item.amount_cents), 0);
+        if (kind === 'contrato') bytes = await contractPdf(lead, settings, received, depositOf(lead, settings));
+        else {
+          const only = url.searchParams.get('lancamento');
+          const chosen = only ? payments.filter(item => String(item.id) === only) : payments;
+          if (!chosen.length) throw httpError(404, 'Nenhum recebimento lançado neste evento ainda.');
+          bytes = await receiptPdf(lead, settings, chosen);
+        }
+      }
+      const file = `${kind}-${String(lead.contact_name).normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}.pdf`;
       res.setHeader('Content-Disposition', `inline; filename="${file}"`);
       return res.writeHead(200, { 'Content-Type': 'application/pdf' }).end(Buffer.from(bytes));
+    }
+    const sheet = path.match(/^\/crm\/oportunidades\/([1-9][0-9]{0,14})\/ficha$/);
+    if (sheet && method === 'POST') {
+      const id = Number(sheet[1]);
+      const fields = await form(req);
+      try {
+        await saveSheet(id, fields, user, await getSettings());
+      } catch (error) {
+        const issue = error as Issue;
+        if (!issue.status) throw error;
+        const lead = await getLead(id);
+        if (!lead) throw httpError(404, 'Oportunidade não encontrada.');
+        return html(res, await detail(user, lead, undefined, issue.message), issue.status);
+      }
+      return redirect(res, `/crm/oportunidades/${id}?ficha=1#ficha`);
+    }
+    if (method === 'GET' && path === '/crm/ficha') {
+      const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+      const asked = url.searchParams.get('dia') || '';
+      const day = validDate(asked) ? asked : todayIso;
+      return html(res, daySheetPage(user, day, await daySheets(day), await getSettings()));
     }
     const move = path.match(/^\/crm\/oportunidades\/([1-9][0-9]{0,14})\/mover$/);
     if (move && method === 'POST') {
