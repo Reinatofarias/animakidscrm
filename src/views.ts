@@ -904,12 +904,12 @@ export async function pageEditor(user: User, form: CaptureForm | undefined, valu
   const textArea = (key: string, label: string, value: string, max: number, rows = 2, hint = '') => `<label>${label}<textarea name="${key}" rows="${rows}" maxlength="${max}"${defaultsOf(key)}${invalid(error, key)}>${h(v(key, value))}</textarea>${hint ? `<span class="hint">${hint}</span>` : ''}${fieldError(error, key)}</label>`;
   const signupOnly = (html: string) => `<div class="when-signup fields${kind === 'signup' ? '' : ' is-hidden'}">${html}</div>`;
   const switchField = (key: string, label: string, on: boolean, extra = '') => `<label class="switch"><input type="checkbox" name="${key}" value="1"${extra}${flag(key, on)}><span>${label}</span></label>`;
-  const section = (title: string, hint: string, body: string, open = false) => `<details class="panel editor-section"${open ? ' open' : ''}><summary class="panel-head"><span><h2>${title}</h2><small>${hint}</small></span></summary><div class="panel-body fields">${body}</div></details>`;
+  const section = (title: string, hint: string, body: string, open = true) => `<details class="panel editor-section"${open ? ' open' : ''}><summary class="panel-head"><span><h2>${title}</h2><small>${hint}</small></span></summary><div class="panel-body fields">${body}</div></details>`;
   const about = section('Sobre a página', 'Tipo, nome, endereço e cor', `${kindPicker}
       <label>Nome da página <span class="optional">(só a equipe vê)</span><input name="name" required maxlength="80" placeholder="Ex.: Festa na escola" value="${h(v('name', form?.name))}"${invalid(error, 'name')}>${fieldError(error, 'name')}</label>
       ${isDefault ? `<p class="muted">Endereço fixo: <strong>${h(pretty(pagePath(form!.slug), host))}</strong>. É usada pelos botões do site.</p>` : `<label>Endereço<span class="slug-input"><span>${h(hostLabel(host))}</span><input name="slug" maxlength="60" placeholder="festa-na-escola" value="${h(v('slug', form?.slug))}"${invalid(error, 'slug')}></span><span class="hint">Deixe em branco para criar a partir do nome.</span>${fieldError(error, 'slug')}</label>`}
       <fieldset class="swatches"><legend>Cor da página</legend>${Object.entries(themes).map(([key, label]) => `<label class="swatch swatch-${key}"><input type="radio" name="theme" value="${key}"${(v('theme', form?.theme ?? 'pink')) === key ? ' checked' : ''}><span>${label}</span></label>`).join('')}</fieldset>
-      ${isDefault ? '' : switchField('active', 'Página no ar', form ? form.active : true)}`, !form || Boolean(error));
+      ${isDefault ? '' : switchField('active', 'Página no ar', form ? form.active : true)}`);
   const top = section('Topo da página', 'Selo, título, texto, passos e vídeo', `
       ${textField('text_sticker', 'Selo acima do título', texts.sticker, 60)}
       <label>Título<input name="headline" required maxlength="90" value="${h(v('headline', form?.headline ?? 'Garanta a data da sua festa'))}"${form ? '' : ` data-quote="Garanta a data da sua festa" data-signup="Cadastre-se e fique por dentro das novidades e ofertas especiais!"`}${invalid(error, 'headline')}>${fieldError(error, 'headline')}</label>
@@ -920,7 +920,7 @@ export async function pageEditor(user: User, form: CaptureForm | undefined, valu
       ${switchField('video_enabled', 'Mostrar o vídeo de apresentação da carretinha', texts.video_enabled, ' data-quote="1" data-signup=""')}
       ${textField('text_video_caption', 'Legenda do vídeo', texts.video_caption, 80)}`);
   const formPart = section('Formulário', 'Perguntas, opções, autorizações e botão', `
-      <div class="field-pair">${textField('text_card_title', 'Título do formulário', texts.card_title, 80)}${textField('text_card_subtitle', 'Frase abaixo dele', texts.card_subtitle, 140)}</div>
+      <div class="field-pair">${textField('text_card_title', 'Título da caixa do formulário', texts.card_title, 80, 'Hoje aparece em cima dos campos, ex.: “Peça seu orçamento”.')}${textField('text_card_subtitle', 'Frase abaixo dele', texts.card_subtitle, 140)}</div>
       <div class="field-pair"><label>Pergunta do nome<input name="label_name" maxlength="120" value="${h(v('label_name', current?.labels.name ?? 'Nome do responsável pela festa'))}"${form ? '' : ` data-quote="Nome do responsável pela festa" data-signup="Nome completo do responsável"`}${invalid(error, 'label_name')}></label>
       <label>Pergunta do WhatsApp<input name="label_phone" maxlength="120" value="${h(v('label_phone', current?.labels.phone ?? 'WhatsApp com DDD'))}"${invalid(error, 'label_phone')}></label></div>
       ${quoteOnly(`${standard('date', 'Data do evento', textField('text_unknown_date', 'Opção para quem ainda não tem data', texts.unknown_date, 60))}
@@ -939,7 +939,7 @@ export async function pageEditor(user: User, form: CaptureForm | undefined, valu
       ${textArea('text_privacy_note', 'Aviso de privacidade', texts.privacy_note, 300, 2, 'O link para a Política de privacidade vem logo depois.')}
       <label>Texto do botão de enviar<input name="submit_label" required maxlength="60" value="${h(v('submit_label', form?.submit_label ?? 'Consultar disponibilidade e orçamento'))}"${form ? '' : ` data-quote="Consultar disponibilidade e orçamento" data-signup="QUERO ME CADASTRAR"`}${invalid(error, 'submit_label')}>${fieldError(error, 'submit_label')}</label>
       <h3>Perguntas extras</h3><p class="muted small-note">Para perguntas com opções (escolha uma, lista ou várias), escreva uma opção por linha. Preencha o bloco "Nova pergunta" e salve: um novo bloco em branco aparece depois.</p>
-      ${all.map((question, index) => questionEditor(question, index, error)).join('')}`, Boolean(values));
+      ${all.map((question, index) => questionEditor(question, index, error)).join('')}`);
   const after = section('Depois do envio', 'Tela de agradecimento', `
       ${textField('text_thanks_title', 'Título', texts.thanks_title, 60)}
       <label>Mensagem<textarea name="success_message" rows="2" maxlength="300"${form ? '' : ` data-quote="Recebemos seu pedido. A equipe da Anima Kids Festa vai entrar em contato pelo WhatsApp informado." data-signup="Cadastro recebido! Agora você fica por dentro das nossas ofertas e novidades."`}${invalid(error, 'success_message')}>${h(v('success_message', form?.success_message ?? 'Recebemos seu pedido. A equipe da Anima Kids Festa vai entrar em contato pelo WhatsApp informado.'))}</textarea>${fieldError(error, 'success_message')}</label>
