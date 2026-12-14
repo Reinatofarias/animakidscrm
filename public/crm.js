@@ -200,8 +200,9 @@ document.querySelectorAll('[data-kind-select]').forEach(radio => {
     dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
     if (dialog.hasAttribute('data-open')) openDialog(dialog);
   });
-  if (location.hash && document.querySelector(`dialog.modal${CSS.escape(location.hash)}`)) {
-    openDialog(document.querySelector(location.hash));
+  const fromHash = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+  if (fromHash?.matches('dialog.modal')) {
+    openDialog(fromHash);
     history.replaceState(null, '', location.pathname + location.search);
   }
 })();

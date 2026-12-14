@@ -1251,3 +1251,4 @@ dialog.modal:target:not([open]) { position: static; display: block; width: 100%;
   .focus-chip { flex: none; }
   .pipeline a { grid-template-columns: 6.5rem 1fr 1.6rem; }
 }
+dialog.modal { scroll-margin-top: 5rem; }
