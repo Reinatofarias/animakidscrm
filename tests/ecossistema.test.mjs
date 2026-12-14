@@ -112,3 +112,58 @@ test('ecossistema: ficha da equipe, ficha do dia, contrato e recibo', { timeout:
   assert.equal((await post('/crm/configuracoes', { checklist_items: 'Item A\nItem B' }, admin)).status, 303);
   assert.match(await text('/crm/oportunidades/' + lead.id, admin), /Checklist 0\/2/);
 });
+
+test('ecossistema: pós-festa, indicação e aniversários em lote', { timeout: 30000 }, async t => {
+  const { one, post, text, signIn, request, hidden } = await startApp(t);
+  const admin = await signIn('admin');
+  // Festa de ontem aparece no Painel para pedir avaliação.
+  assert.equal((await post('/crm/configuracoes', { google_review_url: 'https://g.page/r/anima/review' }, admin)).status, 303);
+  assert.equal((await post('/crm/agenda/novo', { name: 'Fabi Nunes', phone: '69999995555', event_date: plusDays(5), status: 'confirmed', proposal: '1200', back: '/crm/agenda' }, admin)).status, 303);
+  const party = await one("SELECT id, contact_id FROM opportunities WHERE contact_name='Fabi Nunes'");
+  await one(`UPDATE opportunities SET event_date=(now() AT TIME ZONE 'America/Sao_Paulo')::date - 1 WHERE id=${party.id}`);
+  let painel = await text('/crm', admin);
+  assert.match(painel, /Pós-festa: pedir avaliação/);
+  assert.match(painel, /Fabi Nunes/);
+  const sent = await post(`/crm/oportunidades/${party.id}/posfesta`, {}, admin);
+  assert.equal(sent.status, 303);
+  const location = sent.headers.get('location');
+  assert.match(location, /^https:\/\/wa\.me\/5569999995555\?text=/);
+  assert.match(decodeURIComponent(location), /g\.page\/r\/anima\/review/);
+  assert.ok((await one('SELECT after_done_at FROM opportunities WHERE id=' + party.id)).after_done_at);
+  assert.doesNotMatch(await text('/crm', admin), /Pós-festa: pedir avaliação/);
+
+  // Link de indicação do cliente leva ao orçamento e marca quem indicou.
+  const client = await text('/crm/clientes/' + party.contact_id, admin);
+  const code = client.match(/\/i\/([A-Z2-9]{6})/)[1];
+  const go = await request('/i/' + code.toLowerCase());
+  assert.equal(go.status, 302);
+  assert.equal(go.headers.get('location'), `/orcamento?indicacao=${code}&utm_source=indicacao&utm_medium=whatsapp`);
+  assert.equal((await request('/i/ZZZZZZ')).headers.get('location'), '/orcamento');
+  const quote = await text(go.headers.get('location'));
+  const fields = { ...hidden(quote), name: 'Gabi Prado', phone: '(69) 99999-6666', date: plusDays(40), type: 'Aniversário infantil' };
+  assert.equal(fields.indicacao, code);
+  assert.equal((await post('/orcamento', fields)).status, 200);
+  const referred = await one("SELECT o.id, o.referred_by, o.version FROM opportunities o WHERE contact_name='Gabi Prado'");
+  assert.equal(Number(referred.referred_by), Number(party.contact_id));
+  assert.match(await text('/crm/oportunidades/' + referred.id, admin), /Indicado por <a href="\/crm\/clientes\/\d+">Fabi Nunes/);
+  // Quando confirma, o prêmio aparece no Painel; ao entregar, sai.
+  await one(`UPDATE opportunities SET stage='confirmed' WHERE id=${referred.id}`);
+  painel = await text('/crm', admin);
+  assert.match(painel, /Prêmios de indicação/);
+  assert.match(painel, /indicou Gabi Prado/);
+  assert.equal((await post(`/crm/oportunidades/${referred.id}/premio`, { back: '/crm#indicacoes' }, admin)).status, 303);
+  assert.ok((await one('SELECT referral_rewarded_at FROM opportunities WHERE id=' + referred.id)).referral_rewarded_at);
+  assert.doesNotMatch(await text('/crm', admin), /Prêmios de indicação/);
+  assert.match(await text('/crm/clientes/' + party.contact_id, admin), /Indicou <strong>1<\/strong> pessoa · 1 festa fechada · 1 prêmio entregue/);
+
+  // Aniversários em lote: fila com envio de um toque; quem retirou a autorização fica de fora.
+  const birthday = (days) => { const d = new Date(Date.now() + days * 86_400_000); return `2019-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`; };
+  assert.equal((await post(`/crm/clientes/${party.contact_id}/aniversarios`, { birthday_name: 'Lia', birthday_date: birthday(30), birthday_consent: '1' }, admin)).status, 303);
+  let queue = await text('/crm/aniversarios', admin);
+  assert.match(queue, /Lia/);
+  const alertId = queue.match(/\/crm\/aniversarios\/(\d+)\/enviar/)[1];
+  const open = await post(`/crm/aniversarios/${alertId}/enviar`, {}, admin);
+  assert.match(open.headers.get('location'), /^https:\/\/wa\.me\/5569999995555\?text=/);
+  queue = await text('/crm/aniversarios', admin);
+  assert.doesNotMatch(queue, /\/crm\/aniversarios\/\d+\/enviar/);
+});

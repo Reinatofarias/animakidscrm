@@ -15,7 +15,7 @@ export const stages = {
   lost: 'Perdido'
 };
 export const utms = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'utm_source_platform', 'utm_creative_format', 'utm_marketing_tactic'];
-export const attributionKeys = [...utms, 'origem', 'l'];
+export const attributionKeys = [...utms, 'origem', 'l', 'indicacao'];
 export type Fields = Record<string, string>;
 export class InputError extends Error {
   status = 422;
@@ -61,6 +61,13 @@ export async function capture(fields: Fields, form: CaptureForm) {
     if (!created) return null;
     await tx.run('INSERT INTO history (opportunity_id,kind,detail) VALUES (?,?,?)', created.id, 'stage:new', stages.new + ' · ' + form.name);
     if (consent) await tx.run('INSERT INTO history (opportunity_id,kind,detail) VALUES (?,?,?)', created.id, 'consent', 'Autorizou o uso de imagem no formulário');
+    // Veio pelo link de indicação de um cliente (/i/CODIGO): guarda quem indicou para o prêmio.
+    const code = String(fields.indicacao || '').toUpperCase();
+    const referrer = /^[A-Z2-9]{6}$/.test(code) ? await tx.get('SELECT id, name FROM contacts WHERE referral_code=?', code) : undefined;
+    if (referrer && Number(referrer.id) !== Number(contact.id)) {
+      await tx.run('UPDATE opportunities SET referred_by=? WHERE id=?', referrer.id, created.id);
+      await tx.run('INSERT INTO history (opportunity_id,kind,detail) VALUES (?,?,?)', created.id, 'referral', `Indicado por ${referrer.name}`);
+    }
     if (birthday) {
       await tx.run('INSERT INTO birthdays (contact_id,name,birth_date,opportunity_id,consent_at) VALUES (?,?,?,?,now()) ON CONFLICT DO NOTHING', contact.id, birthday.name, birthday.date, created.id);
       await tx.run('INSERT INTO history (opportunity_id,kind,detail) VALUES (?,?,?)', created.id, 'birthday', `Aniversário de ${birthday.name}: ${birthday.date.split('-').reverse().join('/')} (com autorização)`);

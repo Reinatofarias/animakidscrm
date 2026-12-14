@@ -17,6 +17,7 @@ import { defaultFormConfig } from './defaults.ts';
 import { fillMessage, getSettings, settingDefaults as settingDefaultsView } from './settings.ts';
 import { depositOf, depositPix, ensureProposalToken } from './proposal.ts';
 import { checkedItems, checklistItems, mapUrl } from './ficha.ts';
+import { ensureReferralCode } from './posfesta.ts';
 import type { Settings } from './settings.ts';
 import { barList, columnChart, monthShort } from './charts.ts';
 import type { TrackedLink } from './links.ts';
@@ -473,26 +474,44 @@ const followTag = (value: unknown) => {
   return `<span class="follow ${tone}" title="Próximo retorno">${icon('clock')} ${day === today ? 'Hoje' : date(day)}</span>`;
 };
 
+/** Mensagem de aniversário pronta (criança: oferta da festa; responsável: parabéns com condição especial). */
+export const birthdayText = (alert: Row) => {
+  const when = String(alert.birthday_on).slice(8, 10) + '/' + String(alert.birthday_on).slice(5, 7);
+  const first = String(alert.contact_name).trim().split(/\s+/)[0];
+  return alert.kind === 'child'
+    ? birthdayMessage(String(alert.contact_name), String(alert.person_name).split(/\s+/)[0], Number(alert.days), String(alert.birthday_on), 0)
+    : `Oi, ${first}! Aqui é da Anima Kids Festa. Seu aniversário está chegando (${when}) 🎉 Preparamos uma condição especial para você comemorar com a gente. Posso te contar?`;
+};
+export const birthdayUrl = (alert: Row) => `${wa(alert.phone)}?text=${encodeURIComponent(birthdayText(alert))}`;
+const birthdayWhen = (alert: Row) => {
+  const when = String(alert.birthday_on).slice(8, 10) + '/' + String(alert.birthday_on).slice(5, 7);
+  return `${alert.days === 0 ? 'Hoje' : `em ${alert.days} ${alert.days === 1 ? 'dia' : 'dias'}`} · ${when}`;
+};
+
 /** Painel "Aniversários chegando": crianças (60/40/30 dias) e responsáveis (30 dias). */
 export function birthdayPanel(alerts: Row[]) {
   if (!alerts.length) return '';
-  const item = (alert: Row) => {
-    const when = String(alert.birthday_on).slice(8, 10) + '/' + String(alert.birthday_on).slice(5, 7);
-    const first = String(alert.contact_name).trim().split(/\s+/)[0];
-    const text = alert.kind === 'child'
-      ? birthdayMessage(String(alert.contact_name), String(alert.person_name).split(/\s+/)[0], Number(alert.days), String(alert.birthday_on), 0)
-      : `Oi, ${first}! Aqui é da Anima Kids Festa. Seu aniversário está chegando (${when}) 🎉 Preparamos uma condição especial para você comemorar com a gente. Posso te contar?`;
-    return `<li class="bday-item"><div class="bday-main"><strong>${h(alert.person_name)}</strong>
-      <span class="muted">${alert.days === 0 ? 'Hoje' : `em ${alert.days} ${alert.days === 1 ? 'dia' : 'dias'}`} · ${when}${alert.kind === 'child' ? ` · responsável <a href="/crm/clientes/${alert.contact_id}">${h(alert.contact_name)}</a>` : ` · <a href="/crm/clientes/${alert.contact_id}">ver ficha</a>`}</span></div>
+  const item = (alert: Row) => `<li class="bday-item"><div class="bday-main"><strong>${h(alert.person_name)}</strong>
+      <span class="muted">${birthdayWhen(alert)}${alert.kind === 'child' ? ` · responsável <a href="/crm/clientes/${alert.contact_id}">${h(alert.contact_name)}</a>` : ` · <a href="/crm/clientes/${alert.contact_id}">ver ficha</a>`}</span></div>
       <span class="tag tag-lead">aviso de ${alert.lead_days} dias</span>
-      <div class="bday-actions"><a class="icon-button small whats" href="${wa(alert.phone)}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener noreferrer" title="Mandar mensagem" aria-label="Mandar mensagem para ${h(alert.contact_name)}">${icon('chat')}</a>
+      <div class="bday-actions"><a class="icon-button small whats" href="${birthdayUrl(alert)}" target="_blank" rel="noopener noreferrer" title="Mandar mensagem" aria-label="Mandar mensagem para ${h(alert.contact_name)}">${icon('chat')}</a>
       <form method="post" action="/crm/aniversarios/${alert.id}/feito"><button class="button button-ghost small" title="Já tratei este aviso">${icon('check')} Feito</button></form></div></li>`;
-  };
   const group = (title: string, rows: Row[]) => rows.length ? `<div class="bday-group"><h3>${title} <span class="count">${rows.length}</span></h3><ul class="bday-list">${rows.slice(0, 3).map(item).join('')}</ul>${rows.length > 3 ? `<details class="more"><summary>Ver mais ${rows.length - 3}</summary><ul class="bday-list">${rows.slice(3).map(item).join('')}</ul></details>` : ''}</div>` : '';
   const kids = alerts.filter(alert => alert.kind === 'child');
   const adults = alerts.filter(alert => alert.kind === 'guardian');
-  return `<section class="card birthday-panel" id="aniversarios"><div class="panel-title"><h2>${icon('gift')} Aniversários chegando</h2><a class="muted" href="/crm/clientes">Ver clientes</a></div>
+  return `<section class="card birthday-panel" id="aniversarios"><div class="panel-title"><h2>${icon('gift')} Aniversários chegando</h2><span class="panel-links">${alerts.length > 1 ? `<a class="button button-whats small" href="/crm/aniversarios">${icon('chat')} Mandar em lote (${alerts.length})</a>` : ''}<a class="muted" href="/crm/clientes">Ver clientes</a></span></div>
     <div class="bday-groups">${group('Crianças', kids)}${group('Responsáveis', adults)}</div></section>`;
+}
+
+/** Aniversários em lote: fila com um toque por mensagem. Só quem autorizou receber ofertas. */
+export function birthdayQueuePage(user: User, alerts: Row[]) {
+  const row = (alert: Row) => `<li class="queue-item" data-queue-item><span class="avatar" aria-hidden="true">${h(initials(alert.person_name))}</span>
+    <span class="item-main"><strong>${h(alert.person_name)}</strong><small>${birthdayWhen(alert)} · ${alert.kind === 'child' ? 'responsável ' + h(alert.contact_name) : 'responsável'} · ${h(phoneLabel(alert.phone))}</small></span>
+    <form method="post" action="/crm/aniversarios/${alert.id}/enviar" target="_blank" data-queue-send><button class="button button-whats small">${icon('chat')} Enviar</button></form>
+    <form method="post" action="/crm/aniversarios/${alert.id}/feito"><input type="hidden" name="back" value="/crm/aniversarios"><button class="button button-ghost small" title="Tirar da fila sem enviar">Pular</button></form></li>`;
+  return layout('Aniversários em lote', `${pageHead('Aniversários em lote', `<span data-queue-count>${alerts.length}</span> mensage${alerts.length === 1 ? 'm' : 'ns'} para mandar`, '', ['/crm', 'Painel'])}
+    <p class="muted page-note">Toque em Enviar: o WhatsApp abre com a mensagem pronta e o aviso sai da fila. Quem retirou a autorização de ofertas não aparece aqui.</p>
+    ${alerts.length ? `<section class="panel"><ul class="item-list queue">${alerts.map(row).join('')}</ul></section>` : `<p class="card empty-state">${icon('check')} Nenhum aniversário na fila. Os próximos avisos aparecem 60, 40 e 30 dias antes.</p>`}`, user);
 }
 
 export async function dashboard(user: User, params: URLSearchParams, rows: Lead[], totals: Record<string, number>, list: boolean) {
@@ -542,7 +561,8 @@ export async function dashboard(user: User, params: URLSearchParams, rows: Lead[
 }
 
 /** Painel: a primeira tela. O mês em números, o que fazer hoje e o que vem pela frente. */
-export function overview(user: User, data: Overview, alerts: Row[], todayIso: string, people: Named[] = [], settings: Settings = settingDefaultsView) {
+export type AfterData = { after: Row[]; rewards: Row[]; origin?: string };
+export function overview(user: User, data: Overview, alerts: Row[], todayIso: string, people: Named[] = [], settings: Settings = settingDefaultsView, extra: AfterData = { after: [], rewards: [] }) {
   const longDate = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(todayIso + 'T12:00:00Z'));
   const first = String(user.name).split(/\s+/)[0];
   const delta = data.leads - data.leadsBefore;
@@ -576,7 +596,26 @@ export function overview(user: User, data: Overview, alerts: Row[], todayIso: st
     <section class="panel"><header class="panel-head"><h2>${icon('star')} Meta do mês e funil</h2>${user.role === 'admin' ? '<a class="link-quiet" href="/crm/configuracoes#metas">Ajustar metas</a>' : ''}</header>${goals}${pipeline}</section>
     <section class="panel"><header class="panel-head"><h2>${icon('star')} Chegaram por último</h2><a class="link-quiet" href="/crm/funil?view=lista">Lista</a></header>${data.latest.length ? `<ul class="item-list">${data.latest.map(row => leadRow(row, `${timestamp(row.created_at)} · ${h(row.link_name || row.form_name || 'Cadastro manual')}`)).join('')}</ul>` : '<p class="empty-state">Ainda não chegou nenhum contato.</p>'}</section>
   </div>
+  ${afterPanels(extra, settings)}
   ${birthdayPanel(alerts)}`, user);
+}
+
+/** Painel: pedir avaliação depois da festa e entregar prêmios de indicação. */
+function afterPanels(extra: AfterData, settings: Settings) {
+  const after = extra.after.length ? `<section class="panel" id="posfesta"><header class="panel-head"><h2>${icon('heart')} Pós-festa: pedir avaliação <span class="count">${extra.after.length}</span></h2>${settings.google_review_url ? '' : '<a class="link-quiet" href="/crm/configuracoes#posfesta">Cadastrar link do Google</a>'}</header>
+    <ul class="item-list queue">${extra.after.map(row => `<li class="queue-item" data-queue-item><a class="item-row" href="/crm/oportunidades/${row.id}"><span class="avatar" aria-hidden="true">${h(initials(row.contact_name))}</span>
+      <span class="item-main"><strong>${h(row.contact_name)}</strong><small>Festa em ${date(row.event_date)}${row.event_type ? ' · ' + h(row.event_type) : ''}</small></span></a>
+      <form method="post" action="/crm/oportunidades/${row.id}/posfesta" target="_blank" data-queue-send><button class="button button-whats small">${icon('chat')} Pedir avaliação</button></form>
+      <form method="post" action="/crm/oportunidades/${row.id}/posfesta"><input type="hidden" name="skip" value="1"><button class="button button-ghost small" title="Tirar da lista sem enviar">Dispensar</button></form></li>`).join('')}</ul></section>` : '';
+  const rewards = extra.rewards.length ? `<section class="panel" id="indicacoes"><header class="panel-head"><h2>${icon('gift')} Prêmios de indicação <span class="count">${extra.rewards.length}</span></h2><small class="muted">${h(settings.referral_reward)}</small></header>
+    <ul class="item-list">${extra.rewards.map(row => {
+      const text = `Oi, ${String(row.referrer_name).split(/\s+/)[0]}! A festa de ${String(row.contact_name).split(/\s+/)[0]}, que você indicou, foi confirmada 🎉 Obrigado! Você ganhou ${settings.referral_reward}.`;
+      return `<li class="queue-item"><a class="item-row" href="/crm/clientes/${row.referrer_id}"><span class="avatar" aria-hidden="true">${h(initials(row.referrer_name))}</span>
+      <span class="item-main"><strong>${h(row.referrer_name)}</strong><small>indicou ${h(row.contact_name)} · festa em ${date(row.event_date)}</small></span></a>
+      <a class="wa-mini" href="${wa(row.referrer_phone)}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener noreferrer" title="Avisar no WhatsApp" aria-label="Avisar ${h(row.referrer_name)} no WhatsApp">${icon('chat')}</a>
+      <form method="post" action="/crm/oportunidades/${row.id}/premio"><input type="hidden" name="back" value="/crm#indicacoes"><button class="button button-ghost small">${icon('check')} Prêmio entregue</button></form></li>`;
+    }).join('')}</ul></section>` : '';
+  return after || rewards ? `<div class="dash-grid after-grid">${after}${rewards}</div>` : '';
 }
 
 /** Mensagens prontas do WhatsApp (Configurações > Mensagens), já com os dados do cliente. */
@@ -611,7 +650,11 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
   const token = await ensureProposalToken(Number(row.id));
   const proposalLink = absolute('/proposta/' + token);
   const pix = depositPix(row, settings);
-  extras = { link: proposalLink, pix, ...extras };
+  const referralCode = row.contact_id ? await ensureReferralCode(Number(row.contact_id)) : '';
+  extras = { link: proposalLink, pix, referral: referralCode ? absolute('/i/' + referralCode) : '', ...extras };
+  const referrer = row.referred_by ? await db.get('SELECT id, name FROM contacts WHERE id=?', row.referred_by) : undefined;
+  const referralFact = referrer ? `<dt>Indicação</dt><dd>Indicado por <a href="/crm/clientes/${referrer.id}">${h(referrer.name)}</a>${row.referral_rewarded_at ? ` · prêmio entregue em ${timestamp(row.referral_rewarded_at).slice(0, 10)}` : row.stage === 'confirmed' ? ` <form class="inline-form" method="post" action="/crm/oportunidades/${row.id}/premio"><input type="hidden" name="back" value="/crm/oportunidades/${row.id}"><button class="button button-ghost small">${icon('gift')} Marcar prêmio entregue</button></form>` : ' · prêmio quando a festa for confirmada'}</dd>` : '';
+  const afterFact = row.after_done_at ? `<dt>Pós-festa</dt><dd>Pedido de avaliação em ${timestamp(row.after_done_at).slice(0, 10)}</dd>` : '';
   const form: Record<string, unknown> = values || {
     ...row, owner: row.owner_id, proposal: row.proposal_cents == null ? '' : (Number(row.proposal_cents) / 100).toFixed(2).replace('.', ',')
   };
@@ -653,7 +696,7 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
     `<details class="more-filters doc-menu"><summary class="button button-ghost">${icon('download')} Documentos</summary><div class="popover menu-list"><p class="menu-title">PDFs deste evento</p>
       <a href="/crm/oportunidades/${row.id}/proposta.pdf" download>${icon('download')} Proposta</a><a href="/crm/oportunidades/${row.id}/contrato.pdf" download>${icon('download')} Contrato</a>${entries.some(item => item.kind === 'in') ? `<a href="/crm/oportunidades/${row.id}/recibo.pdf" download>${icon('download')} Recibo dos pagamentos</a>` : ''}<a href="/crm/oportunidades/${row.id}/termo-imagem.pdf" download>${icon('download')} Termo de uso de imagem</a></div></details>${whatsMenu(row, user, settings, extras)}`, ['/crm/funil', 'Funil'])}${alert(error)}
   <div class="detail-grid"><div class="stack">
-    <section class="card"><h2>Contato e evento</h2><dl class="facts"><dt>WhatsApp</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">${h(phoneLabel(row.phone))}</a>${row.contact_id ? ` · <a href="/crm/clientes/${row.contact_id}">ficha do cliente</a>` : ''}</dd>${signupFacts || `<dt>Evento</dt><dd>${h(row.event_type || 'Tipo a definir')} · ${date(row.event_date)}${row.city ? ' · ' + h(row.city) : ''}</dd>`}${editable ? '' : `<dt>Responsável</dt><dd>${h(row.owner || 'Sem responsável')}</dd><dt>Proposta</dt><dd>${money(row.proposal_cents)}</dd>`}${row.lost_reason ? `<dt>Motivo da perda</dt><dd>${h(row.lost_reason)}</dd>` : ''}${row.notes ? `<dt>Observações</dt><dd class="preserve">${h(row.notes)}</dd>` : ''}<dt>Uso de imagem</dt><dd>${row.image_consent ? `Autorizado${row.image_consent_at ? ' em ' + timestamp(row.image_consent_at).slice(0, 10) : ''}` : 'Não autorizado'} · <a href="/crm/oportunidades/${row.id}/termo-imagem.pdf" download>termo em PDF</a></dd><dt>Origem</dt><dd>${h(row.link_name ? 'Link ' + row.link_name : origin)}${row.form_name && row.origin !== '/' ? '' : row.form_name ? ' · ' + h(row.form_name) : ''}${campaign ? ` <details class="tech inline"><summary>UTM</summary><dl>${campaign}</dl></details>` : ''}</dd></dl></section>
+    <section class="card"><h2>Contato e evento</h2><dl class="facts"><dt>WhatsApp</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">${h(phoneLabel(row.phone))}</a>${row.contact_id ? ` · <a href="/crm/clientes/${row.contact_id}">ficha do cliente</a>` : ''}</dd>${signupFacts || `<dt>Evento</dt><dd>${h(row.event_type || 'Tipo a definir')} · ${date(row.event_date)}${row.city ? ' · ' + h(row.city) : ''}</dd>`}${editable ? '' : `<dt>Responsável</dt><dd>${h(row.owner || 'Sem responsável')}</dd><dt>Proposta</dt><dd>${money(row.proposal_cents)}</dd>`}${row.lost_reason ? `<dt>Motivo da perda</dt><dd>${h(row.lost_reason)}</dd>` : ''}${row.notes ? `<dt>Observações</dt><dd class="preserve">${h(row.notes)}</dd>` : ''}<dt>Uso de imagem</dt><dd>${row.image_consent ? `Autorizado${row.image_consent_at ? ' em ' + timestamp(row.image_consent_at).slice(0, 10) : ''}` : 'Não autorizado'} · <a href="/crm/oportunidades/${row.id}/termo-imagem.pdf" download>termo em PDF</a></dd><dt>Origem</dt><dd>${h(row.link_name ? 'Link ' + row.link_name : origin)}${row.form_name && row.origin !== '/' ? '' : row.form_name ? ' · ' + h(row.form_name) : ''}${campaign ? ` <details class="tech inline"><summary>UTM</summary><dl>${campaign}</dl></details>` : ''}</dd>${referralFact}${afterFact}</dl></section>
     <section class="card proposal-status" id="proposta"><div class="card-title"><h2>${icon('send')} Proposta para o cliente</h2>${row.accepted_at ? `<span class="tag tag-ok">${icon('check')} Aceita em ${timestamp(row.accepted_at)}</span>` : '<span class="tag">Ainda não aceita</span>'}</div>
       <p class="muted small-note">Mande o link pelo WhatsApp (mensagem "Enviar proposta"). O cliente vê a proposta, aceita com um toque${pix ? ' e paga o sinal pelo Pix' : ''}. Se a data estiver livre, o evento vai sozinho para Evento confirmado.</p>
       <div class="copy-row"><input readonly value="${h(proposalLink)}" aria-label="Link da proposta" data-copy-source><button class="button button-ghost small" type="button" data-copy>Copiar link</button><a class="button button-ghost small" href="${h(proposalLink)}" target="_blank" rel="noopener">${icon('external')} Ver</a></div>
@@ -824,7 +867,13 @@ export function newClientPage(user: User, values: Record<string, string> = {}, e
 
 /** Ficha do cliente: dados, aniversários, festas e pagamentos. */
 export function clientPage(user: User, data: NonNullable<Awaited<ReturnType<typeof getClient>>>, message = '', error?: FieldIssue, values?: Record<string, string>) {
-  const { contact, birthdays, leads, paid, consents, guardian } = data;
+  const { contact, birthdays, leads, paid, consents, guardian, referral } = data;
+  const referralLink = absolute('/i/' + referral.code);
+  const referralText = `Oi, ${String(contact.name).split(/\s+/)[0]}! Indique a Anima Kids Festa para os amigos com este link: ${referralLink}`;
+  const referralCard = `<section class="card" id="indicacao"><h2>${icon('gift')} Indicação</h2>
+    <p class="muted small-note">Quem pedir orçamento por este link fica marcado como indicação deste cliente. Quando a festa fechar, o Painel lembra de entregar o prêmio.</p>
+    <div class="copy-row"><input readonly value="${h(referralLink)}" aria-label="Link de indicação" data-copy-source><button class="button button-ghost small" type="button" data-copy>Copiar link</button><a class="button button-whats small" href="${wa(contact.phone)}?text=${encodeURIComponent(referralText)}" target="_blank" rel="noopener noreferrer">${icon('chat')} Enviar</a></div>
+    <p class="small-note">${referral.total ? `Indicou <strong>${referral.total}</strong> ${referral.total === 1 ? 'pessoa' : 'pessoas'} · ${referral.closed} ${referral.closed === 1 ? 'festa fechada' : 'festas fechadas'} · ${referral.rewarded} ${referral.rewarded === 1 ? 'prêmio entregue' : 'prêmios entregues'}` : 'Ainda não indicou ninguém.'}</p></section>`;
   const status = (String(contact.whatsapp_status || 'unverified')) as keyof typeof whatsappStatus;
   const active = consents.find(item => !item.revoked_at);
   const whatsappForm = (value: string, label: string, tone = 'button-ghost') => `<form method="post" action="${`/crm/clientes/${contact.id}/whatsapp`}"><input type="hidden" name="status" value="${value}"><button class="button ${tone} small">${label}</button></form>`;
@@ -842,6 +891,7 @@ export function clientPage(user: User, data: NonNullable<Awaited<ReturnType<type
   ${message ? `<p class="notice" role="status">${h(message)}</p>` : ''}${error ? alert(error.message) : ''}
   <div class="split"><div class="stack">
     ${whatsappCard}
+    ${referralCard}
     <section class="card"><h2>${icon('gift')} Crianças e aniversários</h2>
       ${birthdays.length ? `<ul class="ledger birthdays">${birthdays.map(item => `<li class="${item.days <= 7 ? 'soon' : ''}">
         <span class="bday-badge"><strong>${date(item.birth_date).slice(0, 5)}</strong>${whenLabel(item.days)}</span>

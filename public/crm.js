@@ -311,3 +311,13 @@ document.addEventListener('click', async event => {
 
 // Ficha do dia: botão Imprimir.
 document.querySelectorAll('[data-print]').forEach(button => button.addEventListener('click', () => window.print()));
+
+// Filas de um toque (aniversários em lote, pós-festa): ao enviar, o WhatsApp abre em outra aba e o item sai da lista.
+document.querySelectorAll('[data-queue-send]').forEach(formEl => formEl.addEventListener('submit', () => {
+  const item = formEl.closest('[data-queue-item]');
+  setTimeout(() => {
+    if (item) item.classList.add('is-sent');
+    const counter = document.querySelector('[data-queue-count]');
+    if (counter) counter.textContent = String(Math.max(0, Number(counter.textContent) - 1));
+  }, 300);
+}));

@@ -13,11 +13,12 @@ import type { Fields } from './crm.ts';
 import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
 import { getOverview } from './overview.ts';
 import { acceptProposal, busyDates, depositOf, depositPix, leadByToken } from './proposal.ts';
-import { account, agenda, overview, configPage, daySheetPage, proposalPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
+import { account, agenda, overview, configPage, daySheetPage, birthdayQueuePage, birthdayUrl, leadMessages, proposalPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
 import { contractPdf, imageTermPdf, proposalPdf, receiptPdf, reportPdf } from './pdf.ts';
 import { daySheets, saveSheet } from './ficha.ts';
+import { afterParties, contactByReferral, ensureReferralCode, markAfterParty, markReward, pendingRewards, revokedContacts } from './posfesta.ts';
 import { monthShort } from './charts.ts';
 import { revokeMarketing, setWhatsappStatus, signup } from './signup.ts';
 import type { WhatsappStatus } from './signup.ts';
@@ -256,6 +257,13 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     res.setHeader('Cache-Control', 'no-store');
     return res.end(JSON.stringify({ busy: await busyDates() }));
   }
+  // Link de indicação de um cliente: leva para o orçamento guardando quem indicou.
+  const referral = path.match(/^\/i\/([A-Za-z2-9]{6})$/);
+  if (referral && method === 'GET') {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    const code = referral[1].toUpperCase();
+    return redirect(res, (await contactByReferral(code)) ? `/orcamento?indicacao=${code}&utm_source=indicacao&utm_medium=whatsapp` : '/orcamento', 302);
+  }
   // Proposta com link de aceite.
   const proposalMatch = path.match(/^\/proposta\/([\w-]{10,40})(\/proposta\.pdf)?$/);
   if (proposalMatch) {
@@ -417,8 +425,8 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       if ([...url.searchParams.keys()].some(key => key !== 'excluido')) return redirect(res, '/crm/funil' + url.search);
       const today = todayIso();
       await syncBirthdayAlerts(today);
-      const [data, alerts, people, settings] = await Promise.all([getOverview(today), openBirthdayAlerts(today), user.role === 'admin' ? owners() : [], getSettings()]);
-      return html(res, deletedNotice(overview(user, data, alerts, today, people, settings), url));
+      const [data, alerts, people, settings, after, rewards] = await Promise.all([getOverview(today), openBirthdayAlerts(today), user.role === 'admin' ? owners() : [], getSettings(), afterParties(today), pendingRewards()]);
+      return html(res, deletedNotice(overview(user, data, alerts, today, people, settings, { after, rewards }), url));
     }
     if (method === 'GET' && path === '/crm/funil') {
       const { rows, totals } = await getDashboard(url.searchParams);
@@ -601,10 +609,43 @@ async function route(req: IncomingMessage, res: ServerResponse) {
         }
       }
     }
-    const alertDone = path.match(/^\/crm\/aniversarios\/([1-9][0-9]{0,14})\/feito$/);
+    const alertDone = path.match(/^\/crm\/aniversarios\/([1-9][0-9]{0,14})\/(feito|enviar)$/);
     if (alertDone && method === 'POST') {
+      const fields = await form(req);
+      if (alertDone[2] === 'enviar') {
+        // Aniversários em lote: tira da fila e abre o WhatsApp com a mensagem pronta (em outra aba).
+        const today = todayIso();
+        const alert = (await openBirthdayAlerts(today)).find(item => Number(item.id) === Number(alertDone[1]));
+        if (!alert || (await revokedContacts()).has(Number(alert.contact_id))) return redirect(res, '/crm/aniversarios');
+        await closeBirthdayAlert(Number(alert.id), user.id);
+        return redirect(res, birthdayUrl(alert));
+      }
       await closeBirthdayAlert(Number(alertDone[1]), user.id);
-      return redirect(res, '/crm#aniversarios');
+      return redirect(res, fields.back === '/crm/aniversarios' ? '/crm/aniversarios' : '/crm#aniversarios');
+    }
+    if (method === 'GET' && path === '/crm/aniversarios') {
+      const today = todayIso();
+      await syncBirthdayAlerts(today);
+      const revoked = await revokedContacts();
+      return html(res, birthdayQueuePage(user, (await openBirthdayAlerts(today)).filter(item => !revoked.has(Number(item.contact_id)))));
+    }
+    const afterMatch = path.match(/^\/crm\/oportunidades\/([1-9][0-9]{0,14})\/(posfesta|premio)$/);
+    if (afterMatch && method === 'POST') {
+      const id = Number(afterMatch[1]);
+      const lead = await getLead(id);
+      if (!lead) throw httpError(404, 'Oportunidade não encontrada.');
+      const fields = await form(req);
+      if (afterMatch[2] === 'premio') {
+        await markReward(id, user);
+        return redirect(res, fields.back === `/crm/oportunidades/${id}` ? fields.back : '/crm#indicacoes');
+      }
+      const skip = fields.skip === '1';
+      await markAfterParty(id, user, skip);
+      if (skip) return redirect(res, '/crm#posfesta');
+      const settings = await getSettings();
+      const code = lead.contact_id ? await ensureReferralCode(Number(lead.contact_id)) : '';
+      const message = leadMessages(lead, user, settings, { referral: code ? (config.publicUrl?.origin || originOf(req)) + '/i/' + code : '' }).find(item => item.key === 'after')!;
+      return redirect(res, message.url.replace(/&amp;/g, '&'));
     }
     const whatsapp = path.match(/^\/crm\/clientes\/([1-9][0-9]{0,14})\/whatsapp$/);
     if (whatsapp && method === 'POST') {

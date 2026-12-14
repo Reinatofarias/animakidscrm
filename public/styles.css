@@ -1346,3 +1346,16 @@ dialog.modal { scroll-margin-top: 5rem; }
   body { background: #fff; }
   .day-sheet { break-inside: avoid; box-shadow: none; border: 1px solid #ccc; }
 }
+
+/* Etapa 4: pós-festa, indicação e aniversários em lote */
+.queue-item { display: flex; align-items: center; gap: .5rem; padding-right: .75rem; }
+.queue-item .item-row { flex: 1; min-width: 0; }
+.queue > .queue-item:not(:has(.item-row)) { padding: .6rem .9rem; }
+.queue-item .item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.queue-item .item-main small { color: var(--c-muted); }
+.queue-item.is-sent { display: none; }
+.after-grid { margin-top: 1rem; }
+.panel-links { display: inline-flex; align-items: center; gap: .75rem; }
+.inline-form { display: inline; }
+.page-note { margin: -.5rem 0 1rem; }
+@media (max-width: 640px) { .queue-item { flex-wrap: wrap; } .queue-item form { margin-left: auto; } }

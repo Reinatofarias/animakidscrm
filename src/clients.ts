@@ -1,3 +1,4 @@
+import { ensureReferralCode, referralStats } from './posfesta.ts';
 import { db } from './db.ts';
 import type { Row } from './db.ts';
 import type { User } from './auth.ts';
@@ -56,7 +57,8 @@ export async function getClient(id: number) {
     db.get(`SELECT coalesce(sum(f.amount_cents), 0) AS total FROM finance_entries f JOIN opportunities o ON o.id = f.opportunity_id WHERE o.contact_id = ? AND f.kind = 'in'`, id),
     db.all(`SELECT k.*, f.name AS form_name FROM consents k LEFT JOIN forms f ON f.id = k.form_id WHERE k.contact_id = ? ORDER BY k.created_at DESC`, id)
   ]);
-  return { contact, birthdays: birthdays.map(row => ({ ...row, ...nextBirthday(String(row.birth_date)) })), leads, paid: Number(paid?.total ?? 0), consents,
+  const referral = { code: await ensureReferralCode(id), ...await referralStats(id) };
+  return { contact, birthdays: birthdays.map(row => ({ ...row, ...nextBirthday(String(row.birth_date)) })), leads, paid: Number(paid?.total ?? 0), consents, referral,
     guardian: contact.birth_date ? nextBirthday(String(contact.birth_date)) : null };
 }
 
