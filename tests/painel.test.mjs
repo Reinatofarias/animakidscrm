@@ -54,6 +54,18 @@ test('painel, funil, janelas, textos editáveis e área de atendimento', { timeo
   const page = await text('/orcamento');
   for (const phrase of ['Só em Rolim de Moura!', 'Conheça a carretinha', 'Seus dados estão seguros.', 'Pode postar fotos da festa.', 'Ainda sem data']) assert.match(page, new RegExp(phrase.replace(/[.!?]/g, '\\$&')));
 
+  // Apagar o título da caixa esconde o título; o editor tem a prévia clicável.
+  const cleared = await post('/crm/paginas/' + form.id, {
+    name: form.name, headline: 'Garanta a data', intro: 'Texto', submit_label: 'Enviar', success_message: 'Obrigado!', theme: 'pink',
+    label_name: 'Seu nome', label_phone: 'WhatsApp', date_enabled: '1', date_label: 'Data da festa', type_enabled: '1', type_label: 'Tipo',
+    type_options: 'Aniversário\nEscola', notes_label: 'Obs', text_card_title: '', text_card_subtitle: 'Resposta rápida', q_count: '0'
+  }, admin);
+  assert.equal(cleared.status, 303);
+  const plain = await text('/orcamento');
+  assert.doesNotMatch(plain, /class="form-title">Peça seu orçamento/);
+  assert.match(plain, /Resposta rápida/);
+  assert.match(await text('/crm/paginas/' + form.id, admin), /data-bind="text_card_title"/);
+
   // Modelo de proposta com prévia e relatórios com atalhos de período.
   assert.match(await text('/crm/ajustes', admin), /class="paper"/);
   assert.match(await text('/crm/relatorios', admin), /aria-current="page">3 meses/);

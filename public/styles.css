@@ -1252,3 +1252,27 @@ dialog.modal:target:not([open]) { position: static; display: block; width: 100%;
   .pipeline a { grid-template-columns: 6.5rem 1fr 1.6rem; }
 }
 dialog.modal { scroll-margin-top: 5rem; }
+
+/* Editor de página: prévia clicável */
+@media (min-width: 64rem) { .editor-split { grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); } .live-panel { position: sticky; top: 1rem; } }
+.live-tip { margin: 0; padding: .7rem 1.1rem 0; font-size: .8rem; color: var(--c-muted); }
+.live-preview { --accent: var(--pink); margin: .8rem 1.1rem 1.1rem; padding: 1.1rem; border-radius: .8rem; background: linear-gradient(180deg, var(--sky-soft), #fff 70%); }
+.live-preview.theme-sky { --accent: #0B8FC4; } .live-preview.theme-sun { --accent: #B98900; background: linear-gradient(180deg, var(--sun-soft), #fff 70%); } .live-preview.theme-purple { --accent: var(--purple); background: linear-gradient(180deg, var(--purple-soft), #fff 70%); }
+.live-preview [data-bind] { display: block; margin: 0 0 .45rem; padding: .1rem .3rem; border-radius: .35rem; outline: 1px dashed transparent; cursor: text; transition: outline-color .12s, background .12s; }
+.live-preview [data-bind]:hover { outline-color: var(--c-border-strong); background: rgb(255 255 255 / .7); }
+.live-preview [data-bind]:focus { outline: 2px solid var(--accent); background: #fff; }
+.live-preview [data-bind]:empty::before { content: attr(data-empty); color: #98A2B3; font-style: italic; font-weight: 400; font-size: .8rem; }
+.lp-sticker { width: fit-content; font-size: .75rem; font-weight: 700; color: var(--navy); background: var(--sun); border-radius: 999px; padding: .15rem .6rem !important; }
+.lp-headline { font-family: "Lilita One", Poppins, sans-serif; font-size: 1.45rem; line-height: 1.1; color: var(--navy); }
+.lp-intro { font-size: .85rem; color: #344054; }
+.lp-service { font-size: .78rem; font-weight: 600; color: var(--navy); }
+.lp-card { margin-top: .6rem; border-radius: .8rem; background: #fff; box-shadow: 0 6px 20px rgb(14 22 80 / .12); overflow: hidden; }
+.lp-card .rainbow { height: .35rem; }
+.lp-card-body { padding: .9rem; }
+.lp-card-title { font-family: "Lilita One", Poppins, sans-serif; font-size: 1.25rem; color: var(--accent); margin-bottom: .1rem !important; }
+.lp-card-sub { font-size: .75rem; color: var(--c-muted); }
+.lp-label { font-size: .78rem; font-weight: 600; color: var(--navy); margin: .5rem 0 .2rem !important; }
+.lp-input { display: block; height: 1.8rem; border: 1px solid var(--c-border-strong); border-radius: .5rem; }
+.lp-more { display: block; margin: .6rem 0; font-size: .72rem; color: #98A2B3; }
+.lp-button { text-align: center; font-weight: 700; font-size: .85rem; color: #fff; background: var(--accent); border-radius: .6rem; padding: .55rem !important; margin: .3rem 0 0 !important; }
+.live-preview .lp-button:focus { background: var(--accent); }

@@ -169,7 +169,13 @@ export async function formFromFields(fields: Record<string, string>, current?: C
   // Campos vazios ou iguais a um texto padrão não são guardados: a página usa o padrão do seu tipo.
   const isDefaultText = (key: string, value: unknown) => (['quote', 'signup'] as FormKind[]).some(type => (textDefaults[type] as Record<string, unknown>)[key] === value);
   const saved = config.texts as Record<string, unknown>;
-  for (const [key, value] of Object.entries(saved)) if (typeof value === 'string' && (value === '' || isDefaultText(key, value))) delete saved[key];
+  // Selo, título e frase da caixa, aviso de atendimento e legenda do vídeo podem ser apagados: vazio esconde o texto.
+  const hideable = ['sticker', 'card_title', 'card_subtitle', 'service_note', 'video_caption'];
+  for (const [key, value] of Object.entries(saved)) {
+    if (typeof value !== 'string') continue;
+    if (value === '' && hideable.includes(key) && Object.hasOwn(fields, 'text_' + key)) continue;
+    if (value === '' || isDefaultText(key, value)) delete saved[key];
+  }
   const steps = (saved.steps as string[]).map((step, index) => step && !(['quote', 'signup'] as FormKind[]).some(type => textDefaults[type].steps[index] === step) ? step : '');
   if (steps.some(Boolean)) saved.steps = steps; else delete saved.steps;
   if (kind === 'signup') {

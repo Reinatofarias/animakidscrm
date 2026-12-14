@@ -256,3 +256,28 @@ document.querySelectorAll('[data-proposal-form]').forEach(form => {
   };
   form.addEventListener('input', update);
 });
+
+// Prévia do editor de página: o texto clicado vira editável e vai direto para o campo do formulário (e vice-versa).
+document.querySelectorAll('[data-live-preview]').forEach(preview => {
+  const form = document.getElementById('editor');
+  if (!form) return;
+  preview.querySelectorAll('[data-bind]').forEach(node => {
+    const field = form.elements[node.dataset.bind];
+    if (!field) return;
+    try { node.contentEditable = 'plaintext-only'; } catch { node.contentEditable = 'true'; }
+    if (node.contentEditable !== 'plaintext-only') node.contentEditable = 'true';
+    node.setAttribute('role', 'textbox');
+    node.setAttribute('aria-label', field.closest('label')?.firstChild?.textContent?.trim() || node.dataset.empty);
+    node.addEventListener('input', () => {
+      field.value = node.textContent.replace(/\s+/g, ' ').trimStart().slice(0, Number(field.maxLength) > 0 ? field.maxLength : 500);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    node.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); node.blur(); } });
+    node.addEventListener('paste', event => { event.preventDefault(); document.execCommand('insertText', false, (event.clipboardData?.getData('text/plain') || '').replace(/\s+/g, ' ')); });
+    node.addEventListener('blur', () => { node.textContent = field.value.trim(); });
+    field.addEventListener('input', () => { if (document.activeElement !== node) node.textContent = field.value; });
+  });
+  form.querySelectorAll('input[name=theme]').forEach(radio => radio.addEventListener('change', () => {
+    preview.className = preview.className.replace(/theme-\w+/, 'theme-' + radio.value);
+  }));
+});

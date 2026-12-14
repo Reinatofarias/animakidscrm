@@ -263,7 +263,7 @@ function questionInput(question: Question, values: Values, error?: FieldIssue) {
   return `<div class="field"><label for="${key}">${label}</label>${help}${control}${fieldError(error, key)}</div>`;
 }
 
-const presentation = (cls: string, caption = textDefaults.quote.video_caption) => `<figure class="presentation ${cls}"><video src="/media/vsl-puff-vertical.mp4?v=2" poster="/media/vsl-puff-vertical.webp?v=2" controls playsinline preload="none" aria-label="Vídeo de apresentação da carretinha"></video><figcaption>${icon('star')} ${h(caption)}</figcaption></figure>`;
+const presentation = (cls: string, caption = textDefaults.quote.video_caption) => `<figure class="presentation ${cls}"><video src="/media/vsl-puff-vertical.mp4?v=2" poster="/media/vsl-puff-vertical.webp?v=2" controls playsinline preload="none" aria-label="Vídeo de apresentação da carretinha"></video>${caption ? `<figcaption>${icon('star')} ${h(caption)}</figcaption>` : ''}</figure>`;
 
 /** Formulário do cadastro promocional: responsável, crianças (várias) e autorização obrigatória. */
 function signupFields(form: CaptureForm, values: Values, error?: FieldIssue) {
@@ -311,7 +311,7 @@ export function quote(form: CaptureForm, values: Values, error?: FieldIssue) {
     </div>
     <div class="form-wrap"><img class="peek" src="/media/mascote-hamster-640.webp" alt="" width="447" height="603">
     <form class="form-card" action="${h(path)}" method="post" novalidate>${hidden}<div class="rainbow" aria-hidden="true"></div><div class="form-body">
-      ${texts.card_title ? `<p class="form-title">${h(texts.card_title)}${texts.card_subtitle ? ` <span>${h(texts.card_subtitle)}</span>` : ''}</p>` : ''}
+      ${texts.card_title || texts.card_subtitle ? `<p class="form-title">${h(texts.card_title)}${texts.card_subtitle ? ` <span>${h(texts.card_subtitle)}</span>` : ''}</p>` : ''}
       ${error ? `<div class="alert" role="alert"><strong>Confira o formulário.</strong> ${h(error.message)}</div>` : ''}
       ${form.kind === 'signup' ? signupFields(form, values, error) : `${field('name', setup.labels.name, `<input id="f-name" name="name" autocomplete="name" required minlength="2" maxlength="120" value="${h(values.name)}"${invalid(error, 'name')}>`)}
       ${field('phone', setup.labels.phone, `<input id="f-phone" type="tel" name="phone" autocomplete="tel-national" inputmode="tel" required maxlength="25" placeholder="(69) 99999-0000" value="${h(values.phone)}"${invalid(error, 'phone')}>`)}
@@ -944,15 +944,33 @@ export async function pageEditor(user: User, form: CaptureForm | undefined, valu
       ${textField('text_thanks_title', 'Título', texts.thanks_title, 60)}
       <label>Mensagem<textarea name="success_message" rows="2" maxlength="300"${form ? '' : ` data-quote="Recebemos seu pedido. A equipe da Anima Kids Festa vai entrar em contato pelo WhatsApp informado." data-signup="Cadastro recebido! Agora você fica por dentro das nossas ofertas e novidades."`}${invalid(error, 'success_message')}>${h(v('success_message', form?.success_message ?? 'Recebemos seu pedido. A equipe da Anima Kids Festa vai entrar em contato pelo WhatsApp informado.'))}</textarea>${fieldError(error, 'success_message')}</label>
       ${textField('text_thanks_button', 'Botão do WhatsApp', texts.thanks_button, 60, 'Abre o WhatsApp da Anima Kids.')}`);
+  // Prévia da página: clique em qualquer texto e escreva ali mesmo. O texto vai junto para o campo do editor.
+  const bind = (tag: string, cls: string, name: string, value: unknown, empty: string) => `<${tag} class="${cls}" data-bind="${name}" data-empty="${h(empty)}" tabindex="0" title="Clique para editar">${h(value)}</${tag}>`;
+  const preview = `<section class="panel live-panel"><header class="panel-head"><h2>${icon('edit')} Prévia da página</h2>${form ? `<a class="link-quiet" href="${h(pagePath(form.slug))}" target="_blank" rel="noopener">Abrir no ar</a>` : ''}</header>
+    <p class="live-tip">Clique em qualquer texto abaixo e escreva por cima. Depois é só salvar.</p>
+    <div class="live-preview theme-${h(v('theme', form?.theme ?? 'pink'))}" data-live-preview>
+      ${bind('p', 'lp-sticker', 'text_sticker', v('text_sticker', texts.sticker), 'Selo escondido')}
+      ${bind('p', 'lp-headline', 'headline', v('headline', form?.headline ?? 'Garanta a data da sua festa'), 'Título da página')}
+      ${bind('p', 'lp-intro', 'intro', v('intro', form?.intro ?? ''), 'Texto de apoio')}
+      ${bind('p', 'lp-service', 'text_service_note', v('text_service_note', texts.service_note), 'Aviso de atendimento escondido')}
+      <div class="lp-card"><div class="rainbow" aria-hidden="true"></div><div class="lp-card-body">
+        ${bind('p', 'lp-card-title', 'text_card_title', v('text_card_title', texts.card_title), 'Título da caixa escondido')}
+        ${bind('p', 'lp-card-sub', 'text_card_subtitle', v('text_card_subtitle', texts.card_subtitle), 'Frase escondida')}
+        ${bind('span', 'lp-label', 'label_name', v('label_name', current?.labels.name ?? 'Nome do responsável pela festa'), 'Pergunta do nome')}<span class="lp-input"></span>
+        ${bind('span', 'lp-label', 'label_phone', v('label_phone', current?.labels.phone ?? 'WhatsApp com DDD'), 'Pergunta do WhatsApp')}<span class="lp-input"></span>
+        <span class="lp-more">… demais perguntas</span>
+        ${bind('span', 'lp-button', 'submit_label', v('submit_label', form?.submit_label ?? 'Consultar disponibilidade e orçamento'), 'Texto do botão')}
+      </div></div></div></section>`;
   return layout(form ? 'Editar página' : 'Nova página', `${pageHead(form ? h(form.name) : 'Nova página de captura', form ? `<a class="url" href="${h(pagePath(form.slug))}" target="_blank" rel="noopener">${h(pretty(pagePath(form.slug), host))}</a>` : 'Preencha o essencial. Tudo pode ser mudado depois.', view, ['/crm/paginas', 'Páginas'])}
   ${saved ? '<p class="notice" role="status">Página salva. As mudanças já estão no ar.</p>' : ''}${error ? alert(error.message) : ''}
-  <div class="split${form ? '' : ' single'}"><form class="stack editor-form" id="editor" method="post" action="${form ? '/crm/paginas/' + form.id : '/crm/paginas/nova'}" data-dirty-watch><input type="hidden" name="q_count" value="${all.length}">
+  <div class="split editor-split"><form class="stack editor-form" id="editor" method="post" action="${form ? '/crm/paginas/' + form.id : '/crm/paginas/nova'}" data-dirty-watch><input type="hidden" name="q_count" value="${all.length}">
     ${about}${top}${formPart}${after}
-    <p class="muted small-note">Deixe um texto vazio para voltar ao padrão. Tudo o que aparece na página pode ser mudado aqui.</p>
+    <p class="muted small-note">Selo, título e frase da caixa, aviso de atendimento e legenda do vídeo: apague o texto para esconder. Nos outros campos, vazio volta ao texto padrão.</p>
     <div class="save-bar"><span class="save-state" data-save-state>${form ? 'Tudo salvo' : 'Página nova'}</span><button class="button button-primary">${form ? 'Salvar alterações' : 'Criar página'}</button></div>
   </form>
-  ${form ? `<aside class="stack"><section class="panel" id="links"><header class="panel-head"><h2>${icon('link')} Links desta página</h2></header><div class="panel-body"><p class="muted small-note">Um link para cada lugar onde você divulga. Assim o CRM mostra de onde veio cada cliente.</p>
-    ${linkRows(pageLinks, host, true)}<a class="button button-primary small" href="/crm/links/novo?target=${form.id}">${icon('plus')} Criar link</a></div></section></aside>` : ''}</div>
+  <aside class="stack editor-aside">${preview}
+  ${form ? `<section class="panel" id="links"><header class="panel-head"><h2>${icon('link')} Links desta página</h2></header><div class="panel-body"><p class="muted small-note">Um link para cada lugar onde você divulga. Assim o CRM mostra de onde veio cada cliente.</p>
+    ${linkRows(pageLinks, host, true)}<a class="button button-primary small" href="/crm/links/novo?target=${form.id}">${icon('plus')} Criar link</a></div></section>` : ''}</aside></div>
   ${form && !fixedSlugs.includes(form.slug) ? dangerZone(`/crm/paginas/${form.id}/excluir`, 'Excluir esta página', 'A página sai do ar. Os leads que vieram por ela continuam no CRM, só sem o nome da página.') : ''}`, user);
 }
 
