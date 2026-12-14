@@ -351,3 +351,53 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
     input.disabled = true; // o arquivo original não vai junto, só a versão reduzida
   });
 });
+
+// Brincômetro: contagem regressiva por criança. Quando o tempo acaba, o cartão fica vermelho, o celular vibra e apita.
+(() => {
+  const list = document.querySelector('[data-play-list]');
+  if (!list) return;
+  const offset = Number(list.dataset.now) - Date.now();
+  let audio = null;
+  const beep = () => {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.35, 0.7].forEach(at => {
+        const osc = audio.createOscillator(); const gain = audio.createGain();
+        osc.frequency.value = 880; gain.gain.value = 0.2;
+        osc.connect(gain); gain.connect(audio.destination);
+        osc.start(audio.currentTime + at); osc.stop(audio.currentTime + at + 0.2);
+      });
+    } catch { /* sem som neste aparelho */ }
+  };
+  document.querySelector('[data-play-sound]')?.addEventListener('click', beep);
+  const title = document.title;
+  const pad = n => String(n).padStart(2, '0');
+  const tick = () => {
+    const now = Date.now() + offset;
+    let over = 0;
+    list.querySelectorAll('[data-play-timer]').forEach(card => {
+      const left = Math.round((Number(card.dataset.ends) - now) / 1000);
+      const abs = Math.abs(left);
+      card.querySelector('[data-play-left]').textContent = (left < 0 ? '+' : '') + pad(Math.floor(abs / 60)) + ':' + pad(abs % 60);
+      card.classList.toggle('is-ending', left > 0 && left <= 120);
+      if (left <= 0) {
+        over++;
+        card.classList.add('is-over');
+        if (!card.dataset.alerted) {
+          card.dataset.alerted = '1';
+          beep();
+          if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]);
+        }
+      }
+    });
+    document.title = over ? `⏰ ${over} acabou · ${title}` : title;
+  };
+  tick();
+  setInterval(tick, 1000);
+  // Atualiza a lista a cada minuto (outros celulares da equipe), menos quando alguém está digitando.
+  setInterval(() => {
+    const active = document.activeElement;
+    if (active && ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName)) return;
+    location.reload();
+  }, 60000);
+})();

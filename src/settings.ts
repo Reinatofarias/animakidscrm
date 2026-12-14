@@ -46,6 +46,7 @@ export const settingDefaults = {
   home_faq: 'Posso pedir orçamento sem ter a data definida? | Sim. Marque “Ainda não defini a data” no formulário. Você pode combinar a data com a equipe depois.\nOnde vocês atendem? | Atendemos somente em Rolim de Moura (RO). A carretinha vai até o endereço da festa dentro da cidade.\nO pedido de orçamento já reserva a data? | A reserva é confirmada com a equipe depois da consulta de disponibilidade e da aceitação da proposta.',
   home_final_title: 'Pensou em diversão?',
   home_final_lead: 'Garanta a data da sua festa. Conte quando será o evento para consultar a disponibilidade.',
+  play_packages: '15 | 10,00\n30 | 18,00\n60 | 30,00',
   contract_clauses: 'A data fica reservada após o pagamento do sinal.\nO restante deve ser pago até o dia do evento.\nO cliente garante espaço plano e uma tomada 220 V a até 20 metros do local da montagem.\nAs crianças brincam sob supervisão dos monitores e dos responsáveis.\nEm caso de chuva forte ou risco à segurança, o horário pode ser remarcado em comum acordo.\nCancelamento com menos de 7 dias do evento: o sinal não é devolvido.'
 };
 export type Settings = typeof settingDefaults;

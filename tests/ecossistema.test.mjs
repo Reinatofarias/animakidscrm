@@ -211,3 +211,46 @@ test('ecossistema: página inicial editável, galeria, custo por canal e fechame
   assert.equal(closing.headers.get('content-type'), 'application/pdf');
   assert.match(await text('/crm/financeiro', admin), /Fechamento do mês/);
 });
+
+test('ecossistema: brincômetro com tempo, aviso, cobrança e lançamento no Financeiro', { timeout: 30000 }, async t => {
+  const { one, post, text, signIn } = await startApp(t);
+  const user = await signIn('attendant');
+  const admin = await signIn('admin');
+  // Festa de hoje aparece para escolher.
+  const today = plusDays(0);
+  assert.equal((await post('/crm/agenda/novo', { name: 'Helena Dias', phone: '69999997777', event_date: today, status: 'confirmed', back: '/crm/agenda' }, admin)).status, 303);
+  const party = await one("SELECT id FROM opportunities WHERE contact_name='Helena Dias'");
+  let page = await text('/crm/brincometro', user);
+  assert.match(page, /Festa de Helena Dias/);
+  assert.match(page, /15 min[\s\S]*R\$\s10,00/);
+  // Sem nome, não começa.
+  assert.equal((await post('/crm/brincometro/iniciar', { package: '0' }, user)).status, 422);
+  // Festa fechada: só controla o tempo (Outro, sem valor).
+  assert.equal((await post('/crm/brincometro/iniciar', { event: String(party.id), child_name: 'Theo', band: '12', package: 'custom', minutes: '20' }, user)).status, 303);
+  // Avulso na praça com pacote cobrado.
+  assert.equal((await post('/crm/brincometro/iniciar', { place: 'Praça da Matriz', child_name: 'Maria Clara', guardian_name: 'Joana', guardian_phone: '(69) 99999-8888', package: '0' }, user)).status, 303);
+  const maria = await one("SELECT id, minutes, price_cents, ends_at > now() AS running FROM play_sessions WHERE child_name='Maria Clara'");
+  assert.equal(maria.minutes, 15);
+  assert.equal(Number(maria.price_cents), 1000);
+  assert.ok(maria.running);
+  page = await text('/crm/brincometro', user);
+  assert.match(page, /data-play-timer/);
+  assert.match(page, /Pulseira 12/);
+  assert.match(page, /wa\.me\/5569999998888\?text=/);
+  // Mais tempo cobra mais um pacote; encerrar tira da lista.
+  assert.equal((await post(`/crm/brincometro/${maria.id}/mais`, { extra: '15' }, user)).status, 303);
+  const extended = await one('SELECT minutes, price_cents FROM play_sessions WHERE id=' + maria.id);
+  assert.equal(extended.minutes, 30);
+  assert.equal(Number(extended.price_cents), 2000);
+  assert.equal((await post(`/crm/brincometro/${maria.id}/encerrar`, {}, user)).status, 303);
+  page = await text('/crm/brincometro', user);
+  assert.match(page, /Já brincaram[\s\S]*Maria Clara/);
+  assert.match(page, /Lançar R\$\s20,00 no Financeiro/);
+  // Lança uma vez só.
+  assert.equal((await post('/crm/brincometro/lancar', { dia: today, event: '' }, user)).status, 303);
+  assert.equal((await post('/crm/brincometro/lancar', { dia: today, event: '' }, user)).status, 303);
+  const entries = await one("SELECT count(*)::int AS total, sum(amount_cents)::int AS amount FROM finance_entries WHERE description LIKE 'Brincômetro%'");
+  assert.equal(entries.total, 1);
+  assert.equal(entries.amount, 2000);
+  assert.doesNotMatch(await text('/crm/brincometro', user), /Lançar R\$/);
+});

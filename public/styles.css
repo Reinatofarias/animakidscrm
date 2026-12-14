@@ -1369,3 +1369,24 @@ dialog.modal { scroll-margin-top: 5rem; }
 .photo-actions { display: flex; justify-content: space-between; align-items: center; gap: .4rem; padding: .45rem .6rem .6rem; }
 .photo-upload { border-top: 1px solid #EEF0F5; padding-top: 1rem; }
 .gallery.quotes { margin-top: 1rem; }
+
+/* Etapa 6: brincômetro */
+.play-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); margin-bottom: 1rem; align-items: start; }
+@media (max-width: 900px) { .play-grid { grid-template-columns: 1fr; } }
+.play-list { list-style: none; margin: 0; padding: .5rem; display: grid; gap: .5rem; }
+.play-card { display: grid; grid-template-columns: auto 1fr; gap: .4rem .9rem; align-items: center; padding: .75rem .9rem; border: 1px solid #EEF0F5; border-radius: .7rem; background: #fff; transition: background .2s; }
+.play-time { text-align: center; min-width: 5.2rem; }
+.play-time strong { display: block; font-size: 1.9rem; line-height: 1; font-variant-numeric: tabular-nums; color: var(--c-text); }
+.play-time small { color: var(--c-muted); font-size: .72rem; }
+.play-main { min-width: 0; }
+.play-main small { display: block; color: var(--c-muted); }
+.play-actions { grid-column: 1 / -1; display: flex; gap: .4rem; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+.play-card.is-ending { background: #FFF8E6; border-color: #F5C26B; }
+.play-card.is-over { background: #FFE8EE; border-color: #EC035B; }
+.play-card.is-over .play-time strong { color: #C20049; }
+@media (prefers-reduced-motion: no-preference) { .play-card.is-over { animation: play-pulse 1s ease-in-out infinite alternate; } }
+@keyframes play-pulse { from { box-shadow: 0 0 0 0 rgba(236, 3, 91, .0); } to { box-shadow: 0 0 0 4px rgba(236, 3, 91, .25); } }
+.play-packages { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
+.play-launch { display: grid; gap: .5rem; margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid #EEF0F5; }
+.play-history td small { font-weight: 400; }
+.play-history .icon { width: .9rem; height: .9rem; color: #1FAF54; vertical-align: -2px; }

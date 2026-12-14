@@ -10,14 +10,16 @@ import { closeBirthdayAlert, openBirthdayAlerts, syncBirthdayAlerts } from './re
 import { addBirthday, todayIso, createClient, getClient, listClients, removeBirthday, updateClient, upcomingBirthdays } from './clients.ts';
 import { canEdit, capture, owners, createEvent, getLead, moveLead, selectLead, stages, updateLead, validDate } from './crm.ts';
 import type { Fields } from './crm.ts';
+import type { PlayView } from './views.ts';
 import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
 import { getOverview } from './overview.ts';
 import { acceptProposal, busyDates, depositOf, depositPix, leadByToken } from './proposal.ts';
-import { account, agenda, overview, configPage, daySheetPage, sitePage, birthdayQueuePage, birthdayUrl, leadMessages, proposalPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
+import { account, agenda, overview, configPage, daySheetPage, playPage, sitePage, birthdayQueuePage, birthdayUrl, leadMessages, proposalPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
 import { closingPdf, contractPdf, imageTermPdf, proposalPdf, receiptPdf, reportPdf } from './pdf.ts';
 import { daySheets, saveSheet } from './ficha.ts';
+import { changeSession, eventsToday, launchDay, packagesOf, sessionsOf, startSession, today as playToday, unlaunched } from './brincometro.ts';
 import { afterParties, contactByReferral, ensureReferralCode, markAfterParty, markReward, pendingRewards, revokedContacts } from './posfesta.ts';
 import { monthShort } from './charts.ts';
 import { revokeMarketing, setWhatsappStatus, signup } from './signup.ts';
@@ -542,6 +544,43 @@ async function route(req: IncomingMessage, res: ServerResponse) {
         return html(res, await detail(user, lead, undefined, issue.message), issue.status);
       }
       return redirect(res, `/crm/oportunidades/${id}?ficha=1#ficha`);
+    }
+    // Brincômetro: cronômetro por criança na carretinha.
+    if (path === '/crm/brincometro' || path.startsWith('/crm/brincometro/')) {
+      const settings = await getSettings();
+      const screen = async (day: string, extra: Partial<PlayView> = {}, status = 200) => html(res, playPage(user, {
+        day, sessions: await sessionsOf(day), events: await eventsToday(), packages: packagesOf(settings), pending: await unlaunched(day), ...extra
+      }), status);
+      if (method === 'GET' && path === '/crm/brincometro') {
+        const asked = url.searchParams.get('dia') || '';
+        const message = url.searchParams.has('lancado') ? 'Valor lançado no Financeiro.' : url.searchParams.has('iniciado') ? 'Cronômetro iniciado.' : '';
+        return screen(validDate(asked) && asked <= playToday() ? asked : playToday(), { message, values: url.searchParams.get('evento') ? { event: url.searchParams.get('evento')!, package: '' } : undefined });
+      }
+      if (method === 'POST' && path === '/crm/brincometro/iniciar') {
+        const fields = await form(req);
+        try {
+          await startSession(fields, user, settings);
+        } catch (error) {
+          if (!(error instanceof FormError)) throw error;
+          return screen(playToday(), { values: fields, error: { message: error.message, field: error.field } }, 422);
+        }
+        // Mantém o local escolhido para a próxima criança.
+        const keep = new URLSearchParams({ iniciado: '1' });
+        if (fields.event) keep.set('evento', fields.event);
+        return redirect(res, '/crm/brincometro?' + keep);
+      }
+      if (method === 'POST' && path === '/crm/brincometro/lancar') {
+        const fields = await form(req);
+        const day = validDate(fields.dia || '') ? fields.dia : playToday();
+        await launchDay(day, /^[1-9]\d{0,14}$/.test(fields.event || '') ? Number(fields.event) : null, user);
+        return redirect(res, `/crm/brincometro?dia=${day}&lancado=1`);
+      }
+      const change = path.match(/^\/crm\/brincometro\/([1-9][0-9]{0,14})\/(encerrar|mais)$/);
+      if (change && method === 'POST') {
+        const fields = await form(req);
+        await changeSession(Number(change[1]), change[2] as 'encerrar' | 'mais', fields, settings);
+        return redirect(res, '/crm/brincometro');
+      }
     }
     if (method === 'GET' && path === '/crm/ficha') {
       const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
