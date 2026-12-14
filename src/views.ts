@@ -5,7 +5,8 @@ import type { Fields } from './crm.ts';
 import type { User } from './auth.ts';
 import { db, json } from './db.ts';
 import type { Row } from './db.ts';
-import { birthdayLabel, choiceTypes, defaultSlug, fixedSlugs, formOptions, pagePath, questionTypes, themes } from './forms.ts';
+import { birthdayLabel, choiceTypes, defaultSlug, fixedSlugs, formKinds, textDefaults, formOptions, pagePath, questionTypes, signupDefaults, textsOf, themes } from './forms.ts';
+import { marketingConsent, maxChildren, whatsappStatus } from './signup.ts';
 import type { CaptureForm, Question } from './forms.ts';
 import { channels, linkPath, listLinks, sourceReport } from './links.ts';
 import { entriesOf, expenseCategories, incomeCategories, methods } from './finance.ts';
@@ -181,7 +182,7 @@ export function landing(params: URLSearchParams) {
       <ul class="hero-points"><li>${icon('check')} Leva menos de 1 minuto</li><li>${icon('check')} Atendimento pelo WhatsApp</li></ul>
     </div>
     <div class="hero-art"><span class="balloon b1" aria-hidden="true"></span><span class="balloon b2" aria-hidden="true"></span><span class="balloon b3" aria-hidden="true"></span>
-      <div class="hero-disc">${clip('hero-carretinha-noite-vertical', 'A carretinha da Anima Kids Festa iluminada à noite', 'hero-photo hero-video')}<img class="hero-mascot" src="${h(brand.mascot)}" alt="Mascote da Anima Kids Festa" width="640" height="640"></div>
+      <div class="hero-disc">${clip('hero-carretinha-noite-vertical', 'A carretinha da Anima Kids Festa iluminada à noite', 'hero-photo hero-video')}<img class="hero-mascot" src="${h(brand.mascot)}" alt="POF, o mascote da Anima Kids Festa" width="640" height="640"></div>
       <p class="bubble">Pensou em diversão?</p>
     </div></div><div class="scallop" aria-hidden="true"></div></section>
   <div class="ticker" aria-hidden="true"><div>${Array(2).fill('<span>Playground de 9 metros</span><span>✦</span><span>Vai até o local da festa</span><span>✦</span><span>Aniversários e eventos</span><span>✦</span><span>Rolim de Moura</span><span>✦</span>').join('')}</div></div>
@@ -212,7 +213,7 @@ export function landing(params: URLSearchParams) {
   <section class="section sky" id="como-funciona"><div class="clouds" aria-hidden="true"></div><div class="wrap">
     <div class="section-head center"><p class="kicker">Como reservar</p><h2 class="title-outline">Garantir a data é simples</h2></div>
     <ol class="steps">
-      <li><span class="step-num">1</span><h3>Conte sobre a festa</h3><p>Nome, WhatsApp, cidade e data. Leva menos de 1 minuto.</p></li>
+      <li><span class="step-num">1</span><h3>Conte sobre a festa</h3><p>Nome, WhatsApp e data. Leva menos de 1 minuto.</p></li>
       <li><span class="step-num">2</span><h3>A equipe confere a agenda</h3><p>Verificamos a disponibilidade da carretinha para a data e o local.</p></li>
       <li><span class="step-num">3</span><h3>Receba a proposta e confirme</h3><p>Com tudo combinado pelo WhatsApp, a data fica reservada para a sua festa.</p></li>
     </ol>
@@ -222,8 +223,8 @@ export function landing(params: URLSearchParams) {
     <div class="faq-side"><p class="kicker">Dúvidas</p><h2 class="title-outline">Perguntas frequentes</h2><img class="faq-mascot" src="/media/mascote-hamster-640.webp" alt="" width="447" height="603" loading="lazy">
     ${brand.whatsapp ? `<a class="button button-ghost" href="/whatsapp">${icon('chat')} Perguntar pelo WhatsApp</a>` : ''}</div>
     <div class="faq-list">${faq}</div></div></section>
-  <section class="final">${confetti}<div class="wrap final-grid"><img class="final-mascot" src="/media/mascote-hamster-640.webp" alt="Mascote hamster da Anima Kids Festa acenando" width="447" height="603" loading="lazy">
-    <div><h2 class="display small">Pensou em diversão?</h2><p class="lead">Garanta a data da sua festa. Conte onde e quando será o evento para consultar a disponibilidade.</p>${cta('button-lg')}</div></div></section>`, undefined, 'home', link);
+  <section class="final">${confetti}<div class="wrap final-grid"><img class="final-mascot" src="/media/mascote-hamster-640.webp" alt="POF, o mascote da Anima Kids Festa, acenando" width="447" height="603" loading="lazy">
+    <div><h2 class="display small">Pensou em diversão?</h2><p class="lead">Garanta a data da sua festa. Conte quando será o evento para consultar a disponibilidade.</p>${cta('button-lg')}</div></div></section>`, undefined, 'home', link);
 }
 
 type Values = Record<string, string | undefined>;
@@ -252,8 +253,35 @@ function questionInput(question: Question, values: Values, error?: FieldIssue) {
 
 const presentation = (cls: string) => `<figure class="presentation ${cls}"><video src="/media/vsl-puff-vertical.mp4?v=2" poster="/media/vsl-puff-vertical.webp?v=2" controls playsinline preload="none" aria-label="Vídeo de apresentação da carretinha"></video><figcaption>${icon('star')} Veja como é a carretinha (37 s, com som)</figcaption></figure>`;
 
+/** Formulário do cadastro promocional: responsável, crianças (várias) e autorização obrigatória. */
+function signupFields(form: CaptureForm, values: Values, error?: FieldIssue) {
+  const setup = form.config.signup ?? signupDefaults;
+  const field = (key: string, label: string, control: string, optional = false) =>
+    `<div class="field"><label for="f-${key}">${h(label)}${optional ? ' <span class="optional">(opcional)</span>' : ''}</label>${control}${fieldError(error, key)}</div>`;
+  const used = Object.keys(values).map(key => key.match(/^child_(?:name|date)_(\d+)$/)?.[1]).filter(Boolean).map(Number);
+  const rows = Math.min(maxChildren, Math.max(1, Number(values.children_count) || 0, used.length ? Math.max(...used) + 1 : 0));
+  const child = (index: number) => `<div class="child-row" data-child-row><p class="child-title">Criança <span data-child-number>${index + 1}</span></p>
+    <div class="pair"><label>Nome completo da criança<input name="child_name_${index}" maxlength="120" autocomplete="off" required value="${h(values['child_name_' + index])}"${invalid(error, 'child_name_' + index)}></label>
+    <label>Data de nascimento<input type="date" name="child_date_${index}" min="1990-01-01" required value="${h(values['child_date_' + index])}"${invalid(error, 'child_date_' + index)}></label></div>
+    ${fieldError(error, 'child_name_' + index)}${fieldError(error, 'child_date_' + index)}
+    <button class="link-button" type="submit" name="remove_child" value="${index}" formnovalidate data-child-remove${rows === 1 ? ' hidden' : ''}>Remover esta criança</button></div>`;
+  return `${field('name', form.config.labels.name, `<input id="f-name" name="name" autocomplete="name" required minlength="2" maxlength="120" value="${h(values.name)}"${invalid(error, 'name')}>`)}
+    ${field('phone', form.config.labels.phone, `<input id="f-phone" type="tel" name="phone" autocomplete="tel-national" inputmode="tel" required maxlength="25" placeholder="(69) 99999-0000" value="${h(values.phone)}"${invalid(error, 'phone')}>`)}
+    ${setup.email.enabled ? field('email', setup.email.label, `<input id="f-email" type="email" name="email" autocomplete="email" maxlength="254" value="${h(values.email)}"${invalid(error, 'email')}>`, true) : ''}
+    ${setup.guardian_birth.enabled ? field('guardian_birth', setup.guardian_birth.label, `<input id="f-guardian_birth" type="date" name="guardian_birth" min="1920-01-01" value="${h(values.guardian_birth)}"${invalid(error, 'guardian_birth')}>`, true) : ''}
+    <fieldset class="field children" data-children data-max="${maxChildren}"><legend>${h(setup.children_label || signupDefaults.children_label)}</legend>
+      <input type="hidden" name="children_count" value="${rows}" data-children-count>
+      ${Array.from({ length: rows }, (_, index) => child(index)).join('')}
+      <button class="button button-ghost small" type="submit" name="add_child" value="1" formnovalidate data-child-add${rows >= maxChildren ? ' hidden' : ''}>${icon('plus')} Adicionar outra criança</button></fieldset>
+    ${form.config.questions.map(question => questionInput(question, values, error)).join('')}
+    <label class="check consent required-consent"><input type="checkbox" name="marketing_consent" value="1" required${checked(values.marketing_consent === '1')}${invalid(error, 'marketing_consent')}> <span>${h(marketingConsent.text)}</span></label>${fieldError(error, 'marketing_consent')}
+    <p class="privacy" id="privacy-note">${icon('lock')}<span>Seus dados ficam só com a Anima Kids Festa e você pode pedir para sair da lista a qualquer momento pelo WhatsApp. <a href="/privacidade">Política de privacidade</a>.</span></p>`;
+}
+
 export function quote(form: CaptureForm, values: Values, error?: FieldIssue) {
   const { config: setup } = form;
+  const texts = textsOf(form);
+  const video = texts.video_enabled && form.slug !== 'whatsapp';
   const path = pagePath(form.slug);
   const hidden = ['request_id', 'origin', ...attributionKeys].map(key => `<input type="hidden" name="${key}" value="${h(values[key])}">`).join('');
   const field = (key: string, label: string, control: string, optional = false) =>
@@ -261,17 +289,17 @@ export function quote(form: CaptureForm, values: Values, error?: FieldIssue) {
   const types = setup.type.options.map((item, index) => `<label class="pill"><input type="radio" name="type" value="${h(item)}"${values.type === item ? ' checked' : ''}${index === 0 && setup.type.required ? ' required' : ''}><span>${h(item)}</span></label>`).join('');
   return layout(form.headline, `<section class="capture scene">${scene}<div class="wrap capture-grid">
     <div class="capture-intro">
-      <p class="sticker">${icon('star')} A diversão vai até você!</p>
+      ${texts.sticker ? `<p class="sticker">${icon('star')} ${h(texts.sticker)}</p>` : ''}
       <h1 class="display">${h(form.headline)}</h1>
       ${form.intro ? `<p class="lead">${h(form.intro)}</p>` : ''}
-      <ol class="next-steps" aria-label="O que acontece depois do envio"><li class="tone-pink"><span>1</span>Você envia os dados da festa</li><li class="tone-orange"><span>2</span>A equipe consulta a disponibilidade</li><li class="tone-green"><span>3</span>Você recebe a proposta pelo WhatsApp</li></ol>
-      ${form.slug === 'whatsapp' ? '' : presentation('desktop-only')}
+      ${texts.steps_enabled ? `<ol class="next-steps" aria-label="O que acontece depois do envio">${texts.steps.map((step, index) => `<li class="tone-${['pink', 'orange', 'green'][index]}"><span>${index + 1}</span>${h(step)}</li>`).join('')}</ol>` : ''}
+      ${video ? presentation('desktop-only') : ''}
     </div>
     <div class="form-wrap"><img class="peek" src="/media/mascote-hamster-640.webp" alt="" width="447" height="603">
     <form class="form-card" action="${h(path)}" method="post" novalidate>${hidden}<div class="rainbow" aria-hidden="true"></div><div class="form-body">
-      <p class="form-title">Peça seu orçamento <span>Sem compromisso. A resposta chega pelo WhatsApp.</span></p>
+      ${texts.card_title ? `<p class="form-title">${h(texts.card_title)}${texts.card_subtitle ? ` <span>${h(texts.card_subtitle)}</span>` : ''}</p>` : ''}
       ${error ? `<div class="alert" role="alert"><strong>Confira o formulário.</strong> ${h(error.message)}</div>` : ''}
-      ${field('name', setup.labels.name, `<input id="f-name" name="name" autocomplete="name" required minlength="2" maxlength="120" value="${h(values.name)}"${invalid(error, 'name')}>`)}
+      ${form.kind === 'signup' ? signupFields(form, values, error) : `${field('name', setup.labels.name, `<input id="f-name" name="name" autocomplete="name" required minlength="2" maxlength="120" value="${h(values.name)}"${invalid(error, 'name')}>`)}
       ${field('phone', setup.labels.phone, `<input id="f-phone" type="tel" name="phone" autocomplete="tel-national" inputmode="tel" required maxlength="25" placeholder="(69) 99999-0000" value="${h(values.phone)}"${invalid(error, 'phone')}>`)}
       ${setup.city.enabled ? field('city', setup.city.label, `<input id="f-city" name="city" autocomplete="address-level2"${setup.city.required ? ' required' : ''} maxlength="100" value="${h(values.city)}"${invalid(error, 'city')}>`, !setup.city.required) : ''}
       ${setup.date.enabled ? `<div class="field"><label for="f-date">${h(setup.date.label)}${setup.date.required ? '' : ' <span class="optional">(opcional)</span>'}</label><input id="f-date" type="date" name="date" value="${h(values.date)}"${invalid(error, 'date')}>
@@ -285,9 +313,9 @@ export function quote(form: CaptureForm, values: Values, error?: FieldIssue) {
         <label class="check"><input type="checkbox" name="birthday_consent" value="1"${checked(values.birthday_consent === '1')}${invalid(error, 'birthday_consent')}> <span>Sou o responsável e autorizo guardar esse primeiro nome e a data para receber o lembrete.</span></label>${fieldError(error, 'birthday_date')}${fieldError(error, 'birthday_name')}${fieldError(error, 'birthday_consent')}</fieldset>` : ''}
       ${setup.notes.enabled ? field('notes', setup.notes.label, `<textarea id="f-notes" name="notes" rows="3" maxlength="1500" aria-describedby="privacy-note">${h(values.notes)}</textarea>`, true) : ''}
       ${form.slug === 'whatsapp' ? '' : `<label class="check consent"><input type="checkbox" name="image_consent" value="1"${checked(values.image_consent === '1')}> <span>Autorizo a Anima Kids Festa a publicar fotos e vídeos da festa em que as crianças apareçam. <span class="optional">(opcional, pode ser retirado a qualquer momento)</span></span></label>`}
-      <p class="privacy" id="privacy-note">${icon('lock')}<span>Usamos seus dados só para responder a este pedido e, se você autorizar, para lembrar o próximo aniversário. <a href="/privacidade">Política de privacidade</a>.</span></p>
+      <p class="privacy" id="privacy-note">${icon('lock')}<span>Usamos seus dados só para responder a este pedido e, se você autorizar, para lembrar o próximo aniversário. <a href="/privacidade">Política de privacidade</a>.</span></p>`}
       <button class="button button-pink button-lg button-block" type="submit">${h(form.submit_label)} ${icon('send')}</button>
-    </div></form></div>${form.slug === 'whatsapp' ? '' : presentation('mobile-only')}</div></section>`, undefined, 'public', path, form.theme);
+    </div></form></div>${video ? presentation('mobile-only') : ''}</div></section>`, undefined, 'public', path, form.theme);
 }
 
 export function quoteStart(form: CaptureForm, params: URLSearchParams) {
@@ -297,11 +325,19 @@ export function quoteStart(form: CaptureForm, params: URLSearchParams) {
   ]));
 }
 
-export function thanks(form: CaptureForm) {
-  return layout('Pedido recebido', `<section class="capture scene done">${scene}<div class="wrap narrow"><div class="form-card thanks"><div class="rainbow" aria-hidden="true"></div><div class="form-body center">
-    ${clip('vinheta-puff-vertical', 'Puff, o mascote da Anima Kids Festa, acenando', 'thanks-puff')}<h1 class="display small dark">Pedido recebido!</h1><p class="lead dark">${h(form.success_message)}</p>
-    ${brand.whatsapp ? `<a class="button button-whats button-lg" href="${wa(brand.whatsapp)}?text=${encodeURIComponent('Olá! Acabei de pedir um orçamento pelo site da Anima Kids Festa.')}">${icon('chat')} Falar agora no WhatsApp</a>` : ''}
-    <p><a href="/">Voltar à página inicial</a></p></div></div></div></section>`, undefined, 'public', '/orcamento', form.theme);
+export function thanks(form: CaptureForm, signup?: { code: string; status: string }) {
+  const texts = textsOf(form);
+  const signed = form.kind === 'signup';
+  // Cadastro: a pessoa manda o código pelo WhatsApp da Anima Kids e a equipe confirma o número no CRM.
+  const confirm = signed && signup && signup.status !== 'verified' && signup.code && brand.whatsapp
+    ? `<div class="verify-box"><p class="verify-title">Falta só confirmar seu WhatsApp</p><p>Toque no botão e envie a mensagem que já vem pronta, com o código <strong class="verify-code">${h(signup.code)}</strong>. Assim confirmamos que o número é seu.</p>
+      <a class="button button-whats button-lg" href="${wa(brand.whatsapp)}?text=${encodeURIComponent(`Olá! Quero confirmar meu cadastro na Anima Kids Festa. Código: ${signup.code}`)}">${icon('chat')} ${h(texts.thanks_button)}</a></div>`
+    : '';
+  const contact = !signed && brand.whatsapp ? `<a class="button button-whats button-lg" href="${wa(brand.whatsapp)}?text=${encodeURIComponent('Olá! Acabei de pedir um orçamento pelo site da Anima Kids Festa.')}">${icon('chat')} ${h(texts.thanks_button)}</a>` : '';
+  return layout(texts.thanks_title, `<section class="capture scene done">${scene}<div class="wrap narrow"><div class="form-card thanks"><div class="rainbow" aria-hidden="true"></div><div class="form-body center">
+    ${clip('vinheta-puff-vertical', 'POF, o mascote da Anima Kids Festa, acenando', 'thanks-puff')}<h1 class="display small dark">${h(texts.thanks_title)}</h1><p class="lead dark">${h(form.success_message)}</p>
+    ${confirm}${contact}
+    <p><a href="/">Voltar à página inicial</a></p></div></div></div></section>`, undefined, 'public', pagePath(form.slug), form.theme);
 }
 
 export function unavailable() {
@@ -364,7 +400,29 @@ const followTag = (value: unknown) => {
   return `<span class="follow ${tone}" title="Próximo retorno">${icon('clock')} ${day === today ? 'Hoje' : date(day)}</span>`;
 };
 
-export async function dashboard(user: User, params: URLSearchParams, rows: Lead[], totals: Record<string, number>, list: boolean) {
+/** Painel "Aniversários chegando": crianças (60/40/30 dias) e responsáveis (30 dias). */
+export function birthdayPanel(alerts: Row[]) {
+  if (!alerts.length) return '';
+  const item = (alert: Row) => {
+    const when = String(alert.birthday_on).slice(8, 10) + '/' + String(alert.birthday_on).slice(5, 7);
+    const first = String(alert.contact_name).trim().split(/\s+/)[0];
+    const text = alert.kind === 'child'
+      ? birthdayMessage(String(alert.contact_name), String(alert.person_name).split(/\s+/)[0], Number(alert.days), String(alert.birthday_on), 0)
+      : `Oi, ${first}! Aqui é da Anima Kids Festa. Seu aniversário está chegando (${when}) 🎉 Preparamos uma condição especial para você comemorar com a gente. Posso te contar?`;
+    return `<li class="bday-item"><div class="bday-main"><strong>${h(alert.person_name)}</strong>
+      <span class="muted">${alert.days === 0 ? 'Hoje' : `em ${alert.days} ${alert.days === 1 ? 'dia' : 'dias'}`} · ${when}${alert.kind === 'child' ? ` · responsável <a href="/crm/clientes/${alert.contact_id}">${h(alert.contact_name)}</a>` : ` · <a href="/crm/clientes/${alert.contact_id}">ver ficha</a>`}</span></div>
+      <span class="tag tag-lead">aviso de ${alert.lead_days} dias</span>
+      <div class="bday-actions"><a class="icon-button small whats" href="${wa(alert.phone)}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener noreferrer" title="Mandar mensagem" aria-label="Mandar mensagem para ${h(alert.contact_name)}">${icon('chat')}</a>
+      <form method="post" action="/crm/aniversarios/${alert.id}/feito"><button class="button button-ghost small" title="Já tratei este aviso">${icon('check')} Feito</button></form></div></li>`;
+  };
+  const group = (title: string, rows: Row[]) => rows.length ? `<div class="bday-group"><h3>${title} <span class="count">${rows.length}</span></h3><ul class="bday-list">${rows.slice(0, 3).map(item).join('')}</ul>${rows.length > 3 ? `<details class="more"><summary>Ver mais ${rows.length - 3}</summary><ul class="bday-list">${rows.slice(3).map(item).join('')}</ul></details>` : ''}</div>` : '';
+  const kids = alerts.filter(alert => alert.kind === 'child');
+  const adults = alerts.filter(alert => alert.kind === 'guardian');
+  return `<section class="card birthday-panel" id="aniversarios"><div class="panel-title"><h2>${icon('gift')} Aniversários chegando</h2><a class="muted" href="/crm/clientes">Ver clientes</a></div>
+    <div class="bday-groups">${group('Crianças', kids)}${group('Responsáveis', adults)}</div></section>`;
+}
+
+export async function dashboard(user: User, params: URLSearchParams, rows: Lead[], totals: Record<string, number>, list: boolean, alerts: Row[] = []) {
   const [ownerList, formList] = await Promise.all([owners(), formOptions()]);
   const value = (key: string) => params.get(key) || '';
   const base = new URLSearchParams([...params].filter(([key]) => key !== 'view')).toString();
@@ -379,13 +437,14 @@ export async function dashboard(user: User, params: URLSearchParams, rows: Lead[
     const sum = leads.reduce((total, row) => total + Number(row.proposal_cents || 0), 0);
     return `<section class="lane lane-${key}" data-stage="${key}"><header class="lane-head"><h2>${label}</h2><span class="count">${leads.length}</span><p>${sum ? money(sum) : stageHints[key]}</p></header>
       ${leads.length ? leads.map(row => `<a class="lead-card" href="/crm/oportunidades/${row.id}" draggable="true" data-id="${row.id}" data-version="${h(row.version)}"><strong>${h(row.contact_name)}</strong>
-      <span class="lead-meta">${icon('calendar')} ${date(row.event_date)} · ${h(row.city || 'Cidade a definir')}</span>
+      <span class="lead-meta">${row.form_kind === 'signup' ? `${icon('gift')} Cadastro promocional` : `${icon('calendar')} ${date(row.event_date)}${row.city ? ' · ' + h(row.city) : ''}`}</span>
       <span class="lead-foot"><span class="avatar xs" aria-hidden="true">${h(initials(row.owner || '–'))}</span><span class="grow">${row.proposal_cents != null ? `<b>${money(row.proposal_cents)}</b>` : h(row.owner || 'Sem responsável')}</span>${followTag(row.follow_up)}</span></a>`).join('') : '<p class="lane-empty">Nenhuma oportunidade</p>'}</section>`;
   }).join('')}</div>`;
   const focus = (key: string, label: string, name: string, href: string, tone: string) =>
     totals[key] ? `<a class="focus-chip tone-${tone}" href="${href}">${icon(name)}<strong>${totals[key]}</strong> ${label}</a>` : '';
   const chips = focus('today', 'retornos para hoje', 'clock', `/crm?${view}retorno=hoje`, 'today') + focus('late', totals.late === 1 ? 'retorno atrasado' : 'retornos atrasados', 'alert', `/crm?${view}retorno=atrasado`, 'late') + focus('unassigned', 'sem responsável', 'userx', `/crm?${view}owner=none`, 'neutral');
   return layout(list ? 'Lista' : 'Funil', `${pageHead(list ? 'Lista de oportunidades' : 'Funil de vendas', '', `${list && user.role === 'admin' ? `<a class="button button-ghost small desk-only" href="/crm/exportar.csv?${h(base)}" download>${icon('download')} Exportar planilha</a>` : ''}<div class="segmented"><a href="/crm?${h(base)}"${list ? '' : ' aria-current="page"'}>${icon('kanban')} Funil</a><a href="/crm?${h(base)}${base ? '&amp;' : ''}view=lista"${list ? ' aria-current="page"' : ''}>${icon('list')} Lista</a></div>`)}
+  ${list ? '' : birthdayPanel(alerts)}
   <div class="toolbar">${chips ? `<div class="focus-chips" aria-label="Precisa de atenção">${chips}</div>` : '<p class="all-clear">' + icon('check') + ' Nenhum retorno atrasado</p>'}
   <details class="filter-box"${filtered ? ' open' : ''}><summary>${icon('list')} Buscar e filtrar${filtered ? ' <span class="tag">filtros ativos</span>' : ''}</summary><form class="filters" action="/crm"><input type="hidden" name="view" value="${list ? 'lista' : 'kanban'}">
     <label class="grow">Buscar<input name="q" type="search" maxlength="120" placeholder="Nome ou telefone" value="${h(value('q'))}"></label>
@@ -417,6 +476,17 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
   const entries = await entriesOf(Number(row.id));
   const history = await db.all('SELECT h.*, u.name FROM history h LEFT JOIN users u ON u.id=h.user_id WHERE h.opportunity_id=? ORDER BY h.id DESC', row.id);
   const origin = row.origin === '/' ? 'Site (página inicial)' : 'Página ' + row.origin;
+  // Cadastro promocional: crianças cadastradas neste envio, autorização de ofertas e situação do WhatsApp.
+  const signupFacts = row.form_kind === 'signup' ? await (async () => {
+    const [kids, consent] = await Promise.all([
+      db.all('SELECT name, birth_date FROM birthdays WHERE opportunity_id=? ORDER BY birth_date', row.id),
+      db.get("SELECT created_at, text_version, revoked_at FROM consents WHERE opportunity_id=? AND purpose='marketing_whatsapp'", row.id)
+    ]);
+    const status = String(row.whatsapp_status || 'unverified') as keyof typeof whatsappStatus;
+    return `<dt>Crianças</dt><dd>${kids.length ? kids.map(kid => `${h(kid.name)} · ${date(kid.birth_date)}`).join('<br>') : 'Nenhuma'}</dd>
+      <dt>Ofertas</dt><dd>${consent ? `${consent.revoked_at ? 'Autorização retirada' : 'Autorizou'} em ${timestamp(consent.created_at)} · versão ${h(consent.text_version)}` : 'Sem autorização'}</dd>
+      <dt>WhatsApp</dt><dd><span class="wa-status wa-${status}">${whatsappStatus[status]}</span> · <a href="/crm/clientes/${row.contact_id}#whatsapp">confirmar na ficha</a></dd>`;
+  })() : '';
   const editable = canEdit(user, row);
   const historyItem = (item: Row) => `<li><small>${timestamp(item.created_at)} · ${h(item.name || 'Formulário do site')}</small><p class="preserve">${h(item.detail)}</p></li>`;
   const stage = String(form.stage);
@@ -434,10 +504,10 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
     <label>Itens desta proposta <span class="optional">(vazio usa o modelo padrão)</span><textarea name="proposal_notes" rows="3" maxlength="2000">${h(form.proposal_notes)}</textarea></label>
     <label class="check"><input type="checkbox" name="image_consent" value="1"${checked(values ? values.image_consent === '1' : row.image_consent)}> Cliente autorizou o uso de imagem</label></div></details>
   <button class="button button-primary button-block">Salvar</button></form>`;
-  return layout('Oportunidade', `${pageHead(h(row.contact_name), `${stageBadge(row.stage)} <span>${h(row.city || 'Cidade a definir')}</span> · <span>${date(row.event_date)}</span>${row.follow_up && !['confirmed', 'lost'].includes(row.stage) ? ` · <span>Retorno em ${date(row.follow_up)}</span>` : ''}`,
+  return layout('Oportunidade', `${pageHead(h(row.contact_name), `${stageBadge(row.stage)} ${row.city ? `<span>${h(row.city)}</span> · ` : ''}<span>${row.form_kind === 'signup' ? 'Cadastro promocional' : date(row.event_date)}</span>${row.follow_up && !['confirmed', 'lost'].includes(row.stage) ? ` · <span>Retorno em ${date(row.follow_up)}</span>` : ''}`,
     `<a class="button button-ghost" href="/crm/oportunidades/${row.id}/proposta.pdf" download>${icon('download')} Proposta PDF</a><a class="button button-whats" href="${whatsLink(row, user)}" target="_blank" rel="noopener noreferrer">${icon('chat')} WhatsApp</a>`, ['/crm', 'Funil'])}${alert(error)}
   <div class="detail-grid"><div class="stack">
-    <section class="card"><h2>Contato e evento</h2><dl class="facts"><dt>WhatsApp</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">${h(phoneLabel(row.phone))}</a>${row.contact_id ? ` · <a href="/crm/clientes/${row.contact_id}">ficha do cliente</a>` : ''}</dd><dt>Evento</dt><dd>${h(row.event_type || 'Tipo a definir')} · ${date(row.event_date)} · ${h(row.city || 'cidade a definir')}</dd>${editable ? '' : `<dt>Responsável</dt><dd>${h(row.owner || 'Sem responsável')}</dd><dt>Proposta</dt><dd>${money(row.proposal_cents)}</dd>`}${row.lost_reason ? `<dt>Motivo da perda</dt><dd>${h(row.lost_reason)}</dd>` : ''}${row.notes ? `<dt>Observações</dt><dd class="preserve">${h(row.notes)}</dd>` : ''}<dt>Uso de imagem</dt><dd>${row.image_consent ? `Autorizado${row.image_consent_at ? ' em ' + timestamp(row.image_consent_at).slice(0, 10) : ''}` : 'Não autorizado'} · <a href="/crm/oportunidades/${row.id}/termo-imagem.pdf" download>termo em PDF</a></dd><dt>Origem</dt><dd>${h(row.link_name ? 'Link ' + row.link_name : origin)}${row.form_name && row.origin !== '/' ? '' : row.form_name ? ' · ' + h(row.form_name) : ''}${campaign ? ` <details class="tech inline"><summary>UTM</summary><dl>${campaign}</dl></details>` : ''}</dd></dl></section>
+    <section class="card"><h2>Contato e evento</h2><dl class="facts"><dt>WhatsApp</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">${h(phoneLabel(row.phone))}</a>${row.contact_id ? ` · <a href="/crm/clientes/${row.contact_id}">ficha do cliente</a>` : ''}</dd>${signupFacts || `<dt>Evento</dt><dd>${h(row.event_type || 'Tipo a definir')} · ${date(row.event_date)}${row.city ? ' · ' + h(row.city) : ''}</dd>`}${editable ? '' : `<dt>Responsável</dt><dd>${h(row.owner || 'Sem responsável')}</dd><dt>Proposta</dt><dd>${money(row.proposal_cents)}</dd>`}${row.lost_reason ? `<dt>Motivo da perda</dt><dd>${h(row.lost_reason)}</dd>` : ''}${row.notes ? `<dt>Observações</dt><dd class="preserve">${h(row.notes)}</dd>` : ''}<dt>Uso de imagem</dt><dd>${row.image_consent ? `Autorizado${row.image_consent_at ? ' em ' + timestamp(row.image_consent_at).slice(0, 10) : ''}` : 'Não autorizado'} · <a href="/crm/oportunidades/${row.id}/termo-imagem.pdf" download>termo em PDF</a></dd><dt>Origem</dt><dd>${h(row.link_name ? 'Link ' + row.link_name : origin)}${row.form_name && row.origin !== '/' ? '' : row.form_name ? ' · ' + h(row.form_name) : ''}${campaign ? ` <details class="tech inline"><summary>UTM</summary><dl>${campaign}</dl></details>` : ''}</dd></dl></section>
     ${financeCard(user, row, entries)}
     ${answers ? `<section class="card"><h2>Respostas da página</h2><dl>${answers}</dl></section>` : ''}
     <section class="card"><h2>Histórico</h2><ol class="timeline">${history.slice(0, 5).map(historyItem).join('')}</ol>${history.length > 5 ? `<details class="more"><summary>Ver mais ${history.length - 5}</summary><ol class="timeline">${history.slice(5).map(historyItem).join('')}</ol></details>` : ''}</section></div>
@@ -535,11 +605,11 @@ export function clientsPage(user: User, rows: Row[], upcoming: UpcomingBirthday[
     <form class="card search-row" method="get" action="/crm/clientes"><input name="q" type="search" maxlength="80" placeholder="Buscar por nome, WhatsApp ou aniversariante" value="${h(q)}" aria-label="Buscar clientes"><button class="button button-ghost">Buscar</button></form>
     <section class="card flush"><ul class="rows">${rows.length ? rows.map(row => `<li class="row client-row">
       <span class="avatar" aria-hidden="true">${h(initials(row.name))}</span>
-      <div class="row-main"><a class="strong-link" href="/crm/clientes/${row.id}">${h(row.name)}</a><span class="muted">${h(phoneLabel(row.phone))}${row.birthdays ? ` · 🎂 ${h(row.birthdays)}` : ''}</span></div>
+      <div class="row-main"><a class="strong-link" href="/crm/clientes/${row.id}">${h(row.name)}</a><span class="muted">${h(phoneLabel(row.phone))}${row.whatsapp_status === 'verified' ? ' <span class="wa-status wa-verified" title="WhatsApp verificado">✓ verificado</span>' : row.whatsapp_status === 'pending' ? ' <span class="wa-status wa-pending">aguardando</span>' : ''}${row.marketing ? ' <span class="tag">ofertas</span>' : ''}${row.birthdays ? ` · 🎂 ${h(row.birthdays)}` : ''}</span></div>
       <span class="row-stat"><strong>${row.events}</strong> ${Number(row.events) === 1 ? 'festa' : 'festas'}</span>
       <span class="row-stat">${Number(row.paid) ? money(row.paid) : '—'}</span></li>`).join('') : '<li class="row"><span class="muted">Nenhum cliente encontrado.</span></li>'}</ul></section>
   </div><div class="stack">
-    <section class="card"><h2>${icon('gift')} Aniversários chegando</h2><p class="muted small-note">Avisamos no celular 30 dias antes, 7 dias antes e no dia. O melhor momento para oferecer a próxima festa é com 30 a 45 dias de antecedência.</p>${upcomingList(upcoming)}</section>
+    <section class="card"><h2>${icon('gift')} Aniversários chegando</h2><p class="muted small-note">Os avisos aparecem no painel do Funil e no celular: crianças com 60, 40 e 30 dias de antecedência (e lembrete 7 dias antes e no dia) e responsáveis 30 dias antes.</p>${upcomingList(upcoming)}</section>
   </div></div>`, user);
 }
 
@@ -547,6 +617,7 @@ function clientFields(values: Record<string, unknown>, error?: FieldIssue) {
   return `<label>Nome<input name="name" required maxlength="120" value="${h(values.name)}"${invalid(error, 'name')}></label>
     <div class="pair"><label>WhatsApp com DDD<input name="phone" inputmode="tel" required maxlength="25" value="${h(values.phone ? phoneLabel(values.phone) : '')}"${invalid(error, 'phone')}></label>
     <label>E-mail <span class="optional">(opcional)</span><input name="email" type="email" maxlength="254" value="${h(values.email)}"${invalid(error, 'email')}></label></div>
+    <label>Data de nascimento do responsável <span class="optional">(opcional)</span><input name="birth_date" type="date" min="1920-01-01" value="${h(values.birth_date ? String(values.birth_date).slice(0, 10) : '')}"${invalid(error, 'birth_date')}></label>
     <label>Observações <span class="optional">(preferências, como conheceu…)</span><textarea name="notes" rows="3" maxlength="1500">${h(values.notes)}</textarea></label>`;
 }
 
@@ -557,14 +628,25 @@ export function newClientPage(user: User, values: Record<string, string> = {}, e
 
 /** Ficha do cliente: dados, aniversários, festas e pagamentos. */
 export function clientPage(user: User, data: NonNullable<Awaited<ReturnType<typeof getClient>>>, message = '', error?: FieldIssue, values?: Record<string, string>) {
-  const { contact, birthdays, leads, paid } = data;
+  const { contact, birthdays, leads, paid, consents, guardian } = data;
+  const status = (String(contact.whatsapp_status || 'unverified')) as keyof typeof whatsappStatus;
+  const active = consents.find(item => !item.revoked_at);
+  const whatsappForm = (value: string, label: string, tone = 'button-ghost') => `<form method="post" action="${`/crm/clientes/${contact.id}/whatsapp`}"><input type="hidden" name="status" value="${value}"><button class="button ${tone} small">${label}</button></form>`;
+  const whatsappCard = `<section class="card" id="whatsapp"><h2>${icon('chat')} WhatsApp e ofertas</h2>
+    <dl class="facts"><dt>WhatsApp</dt><dd><span class="wa-status wa-${status}">${whatsappStatus[status]}</span>${contact.whatsapp_checked_at ? ` <span class="muted">em ${timestamp(contact.whatsapp_checked_at)}</span>` : ''}</dd>
+    ${status === 'pending' && contact.whatsapp_code ? `<dt>Código</dt><dd><strong class="verify-code">${h(contact.whatsapp_code)}</strong> <span class="muted">Quando chegar uma mensagem deste número com este código, marque como verificado.</span></dd>` : ''}
+    <dt>Ofertas</dt><dd>${active ? `Autorizou em ${timestamp(active.created_at)} · texto versão ${h(active.text_version)} · ${h(active.form_name || 'página excluída')} (${h(active.origin)})` : consents.length ? 'Autorização retirada em ' + timestamp(consents[0].revoked_at) : 'Sem autorização para receber ofertas'}</dd>
+    ${guardian ? `<dt>Aniversário</dt><dd>${date(contact.birth_date)} · ${whenLabel(guardian.days)}</dd>` : ''}</dl>
+    <div class="row-actions">${status !== 'verified' ? whatsappForm('verified', icon('check') + ' Marcar como verificado', 'button-primary') : ''}${status === 'pending' ? whatsappForm('failed', 'Falha na validação') : ''}${status !== 'pending' ? whatsappForm('pending', 'Gerar novo código') : ''}
+    ${active ? `<form method="post" action="/crm/clientes/${contact.id}/ofertas/retirar"><button class="button button-ghost small">Retirar autorização de ofertas</button></form>` : ''}</div></section>`;
   const path = `/crm/clientes/${contact.id}`;
   const birthdayForm = values && error?.field?.startsWith('birthday') ? values : {};
   const clientValues = values && !error?.field?.startsWith('birthday') ? values : contact;
   return layout('Cliente', `${pageHead(h(contact.name), `${h(phoneLabel(contact.phone))}${contact.email ? ' · ' + h(contact.email) : ''}`, `<a class="button button-whats" href="${wa(contact.phone)}" target="_blank" rel="noopener noreferrer">${icon('chat')} WhatsApp</a><a class="button button-primary" href="/crm/agenda/novo">${icon('calendar')} Novo evento</a>`, ['/crm/clientes', 'Clientes'])}
   ${message ? `<p class="notice" role="status">${h(message)}</p>` : ''}${error ? alert(error.message) : ''}
   <div class="split"><div class="stack">
-    <section class="card"><h2>${icon('gift')} Aniversários</h2>
+    ${whatsappCard}
+    <section class="card"><h2>${icon('gift')} Crianças e aniversários</h2>
       ${birthdays.length ? `<ul class="ledger birthdays">${birthdays.map(item => `<li class="${item.days <= 7 ? 'soon' : ''}">
         <span class="bday-badge"><strong>${date(item.birth_date).slice(0, 5)}</strong>${whenLabel(item.days)}</span>
         <span class="ledger-main"><strong>${h(item.name)}</strong><small>Nascimento ${date(item.birth_date)}${item.age > 0 ? ` · faz ${item.age} ${item.age === 1 ? 'ano' : 'anos'} em ${date(item.date)}` : ''}${item.consent_at ? ' · autorizado' : ''}</small></span>
@@ -572,12 +654,12 @@ export function clientPage(user: User, data: NonNullable<Awaited<ReturnType<type
         <form method="post" action="${path}/aniversarios/apagar"><input type="hidden" name="id" value="${h(item.id)}"><button class="icon-button small" title="Apagar aniversário" aria-label="Apagar aniversário de ${h(item.name)}">×</button></form></li>`).join('')}</ul>` : '<p class="muted">Nenhum aniversário cadastrado.</p>'}
       <details class="add-entry"${birthdays.length ? '' : ' open'}><summary>${icon('plus')} Cadastrar aniversário</summary>
         <form class="fields entry-form" method="post" action="${path}/aniversarios">
-          <div class="pair"><label>Primeiro nome<input name="birthday_name" maxlength="40" required value="${h(birthdayForm.birthday_name)}"${invalid(error, 'birthday_name')}></label>
+          <div class="pair"><label>Nome da criança<input name="birthday_name" maxlength="120" required value="${h(birthdayForm.birthday_name)}"${invalid(error, 'birthday_name')}></label>
           <label>Data de nascimento<input name="birthday_date" type="date" min="1920-01-01" required value="${h(birthdayForm.birthday_date)}"${invalid(error, 'birthday_date')}></label></div>
           <label class="check"><input type="checkbox" name="birthday_consent" value="1"${invalid(error, 'birthday_consent')}> <span>O responsável autorizou guardar o nome e a data para lembretes.</span></label>
           <button class="button button-primary">${icon('plus')} Salvar aniversário</button></form></details></section>
     <section class="card"><h2>Festas e pedidos</h2>${leads.length ? `<ul class="ledger">${leads.map(lead => `<li><span class="ledger-date">${lead.event_date ? date(lead.event_date) : 'Sem data'}</span>
-      <span class="ledger-main"><a class="strong-link" href="/crm/oportunidades/${lead.id}">${h(lead.event_type || 'Evento')}</a><small>${h(lead.city || 'Cidade a definir')} · pedido em ${timestamp(lead.created_at).slice(0, 10)}</small></span>
+      <span class="ledger-main"><a class="strong-link" href="/crm/oportunidades/${lead.id}">${h(lead.event_type || 'Evento')}</a><small>${lead.city ? h(lead.city) + ' · ' : ''}pedido em ${timestamp(lead.created_at).slice(0, 10)}</small></span>
       ${stageBadge(lead.stage)}</li>`).join('')}</ul>` : '<p class="muted">Nenhum pedido ainda.</p>'}
       <p class="muted small-note">Total recebido deste cliente: <strong>${money(paid)}</strong></p></section>
   </div><form class="card fields sticky" method="post" action="${path}"><h2>Dados do cliente</h2>${clientFields(clientValues, error?.field?.startsWith('birthday') ? undefined : error)}<button class="button button-primary button-block">Salvar</button></form></div>
@@ -723,26 +805,54 @@ export async function pageEditor(user: User, form: CaptureForm | undefined, valu
     <label>Texto da pergunta<input name="${name}_label" maxlength="120" value="${h(v(name + '_label', item?.label ?? (name === 'birthday' ? birthdayLabel : undefined)))}"${invalid(error, name + '_label')}>${fieldError(error, name + '_label')}</label>${extra}</div>`;
   };
   const view = form ? `<a class="button button-ghost" href="${h(pagePath(form.slug))}" target="_blank" rel="noopener">${icon('external')} Ver página</a>` : '';
+  const kind = (values?.kind ?? form?.kind ?? 'quote') === 'signup' && !isDefault ? 'signup' : 'quote';
+  const texts = textsOf(form, kind);
+  const signupSetup = current?.signup ?? signupDefaults;
+  const quoteOnly = (html: string) => `<div class="when-quote${kind === 'quote' ? '' : ' is-hidden'}">${html}</div>`;
+  const kindPicker = isDefault ? '' : `<fieldset class="kind-picker"><legend>Tipo de página</legend>${Object.entries(formKinds).map(([key, label]) => `<label class="check"><input type="radio" name="kind" value="${key}" data-kind-select${kind === key ? ' checked' : ''}> <span>${label}</span></label>`).join('')}
+    <p class="hint">Orçamento: pede dados da festa e vai para o funil. Cadastro promocional: responsável, crianças e autorização para receber ofertas pelo WhatsApp.</p></fieldset>`;
+  // data-quote / data-signup: ao trocar o tipo da página, o editor troca os textos que ainda estão no padrão.
+  const defaultsOf = (key: string) => { const [name, index] = key.replace(/^text_/, '').split(/_(?=\d$)/); const pick = (type: 'quote' | 'signup') => index === undefined ? String((textDefaults[type] as Record<string, unknown>)[name] ?? '') : textDefaults[type].steps[Number(index)]; return ` data-quote="${h(pick('quote'))}" data-signup="${h(pick('signup'))}"`; };
+  const textField = (key: string, label: string, value: string, max: number, hint = '') => `<label>${label}<input name="${key}" maxlength="${max}" value="${h(v(key, value))}"${defaultsOf(key.replace(/^text_step_/, 'text_steps_'))}${invalid(error, key)}>${hint ? `<span class="hint">${hint}</span>` : ''}${fieldError(error, key)}</label>`;
+  const textsSection = `<details class="card"><summary><h2>Textos e botões da página</h2><span class="muted">Selo, formulário, passos, vídeo e tela final</span></summary><div class="fields">
+      ${textField('text_sticker', 'Selo acima do título', texts.sticker, 60)}
+      <div class="field-pair">${textField('text_card_title', 'Título do formulário', texts.card_title, 80)}${textField('text_card_subtitle', 'Frase abaixo dele', texts.card_subtitle, 140)}</div>
+      <label class="switch"><input type="checkbox" name="steps_enabled" value="1" data-quote="1" data-signup=""${flag('steps_enabled', texts.steps_enabled)}><span>Mostrar os passos 1, 2 e 3</span></label>
+      <div class="field-pair">${texts.steps.map((step, index) => textField(`text_step_${index}`, `Passo ${index + 1}`, step, 80)).join('')}</div>
+      <label class="switch"><input type="checkbox" name="video_enabled" value="1" data-quote="1" data-signup=""${flag('video_enabled', texts.video_enabled)}><span>Mostrar o vídeo de apresentação da carretinha</span></label>
+      <div class="field-pair">${textField('text_thanks_title', 'Título depois do envio', texts.thanks_title, 60)}${textField('text_thanks_button', 'Botão depois do envio', texts.thanks_button, 60, 'Abre o WhatsApp da Anima Kids.')}</div>
+      <p class="muted small-note">Deixe um campo vazio para voltar ao texto padrão.</p></div></details>`;
+  const signupSection = `<section class="card fields when-signup${kind === 'signup' ? '' : ' is-hidden'}"><h2>Campos do cadastro</h2>
+      <p class="muted">Sempre pedidos: nome completo e WhatsApp do responsável, e nome completo e data de nascimento de cada criança (com o botão "Adicionar outra criança"). A autorização para receber ofertas é obrigatória.</p>
+      <div class="std-field"><div class="std-head"><label class="switch"><input type="checkbox" name="signup_email_enabled" value="1"${flag('signup_email_enabled', signupSetup.email.enabled)}><span>E-mail do responsável</span></label><span class="muted">Sempre opcional</span></div>
+        <label>Texto da pergunta<input name="signup_email_label" maxlength="120" value="${h(v('signup_email_label', signupSetup.email.label))}"></label></div>
+      <div class="std-field"><div class="std-head"><label class="switch"><input type="checkbox" name="signup_birth_enabled" value="1"${flag('signup_birth_enabled', signupSetup.guardian_birth.enabled)}><span>Data de nascimento do responsável</span></label><span class="muted">Sempre opcional</span></div>
+        <label>Texto da pergunta<input name="signup_birth_label" maxlength="120" value="${h(v('signup_birth_label', signupSetup.guardian_birth.label))}"></label></div>
+      <label>Título do bloco das crianças<input name="signup_children_label" maxlength="80" value="${h(v('signup_children_label', signupSetup.children_label ?? signupDefaults.children_label))}"></label>
+      <div class="consent-preview"><strong>Autorização (versão ${h(marketingConsent.version)})</strong><p>${h(marketingConsent.text)}</p></div></section>`;
   return layout(form ? 'Editar página' : 'Nova página', `${pageHead(form ? h(form.name) : 'Nova página de captura', form ? `<a class="url" href="${h(pagePath(form.slug))}" target="_blank" rel="noopener">${h(pretty(pagePath(form.slug), host))}</a>` : 'Preencha o essencial. Tudo pode ser mudado depois.', view, ['/crm/paginas', 'Páginas'])}
   ${saved ? '<p class="notice" role="status">Página salva. As mudanças já estão no ar.</p>' : ''}${error ? alert(error.message) : ''}
   <div class="split${form ? '' : ' single'}"><form class="stack" method="post" action="${form ? '/crm/paginas/' + form.id : '/crm/paginas/nova'}"><input type="hidden" name="q_count" value="${all.length}">
     <section class="card fields"><h2>Conteúdo</h2>
+      ${kindPicker}
       <label>Nome da página <span class="optional">(só a equipe vê)</span><input name="name" required maxlength="80" placeholder="Ex.: Festa na escola" value="${h(v('name', form?.name))}"${invalid(error, 'name')}>${fieldError(error, 'name')}</label>
       ${isDefault ? `<p class="muted">Endereço fixo: <strong>${h(pretty(pagePath(form!.slug), host))}</strong>. É usada pelos botões do site.</p>` : `<label>Endereço<span class="slug-input"><span>${h(hostLabel(host))}</span><input name="slug" maxlength="60" placeholder="festa-na-escola" value="${h(v('slug', form?.slug))}"${invalid(error, 'slug')}></span><span class="hint">Deixe em branco para criar a partir do nome.</span>${fieldError(error, 'slug')}</label>`}
-      <label>Título<input name="headline" required maxlength="90" value="${h(v('headline', form?.headline ?? 'Garanta a data da sua festa'))}"${invalid(error, 'headline')}>${fieldError(error, 'headline')}</label>
-      <label>Texto de apoio<textarea name="intro" rows="2" maxlength="400"${invalid(error, 'intro')}>${h(v('intro', form?.intro ?? 'Conte onde e quando será o evento e a equipe consulta a disponibilidade da carretinha para você.'))}</textarea>${fieldError(error, 'intro')}</label>
-      <label>Texto do botão<input name="submit_label" required maxlength="60" value="${h(v('submit_label', form?.submit_label ?? 'Consultar disponibilidade e orçamento'))}"${invalid(error, 'submit_label')}>${fieldError(error, 'submit_label')}</label>
-      <label>Mensagem depois do envio<textarea name="success_message" rows="2" maxlength="300"${invalid(error, 'success_message')}>${h(v('success_message', form?.success_message ?? 'Recebemos seu pedido. A equipe da Anima Kids Festa vai entrar em contato pelo WhatsApp informado.'))}</textarea>${fieldError(error, 'success_message')}</label>
+      <label>Título<input name="headline" required maxlength="90" value="${h(v('headline', form?.headline ?? 'Garanta a data da sua festa'))}"${form ? '' : ` data-quote="Garanta a data da sua festa" data-signup="Cadastre-se e fique por dentro das novidades e ofertas especiais!"`}${invalid(error, 'headline')}>${fieldError(error, 'headline')}</label>
+      <label>Texto de apoio<textarea name="intro" rows="2" maxlength="400"${form ? '' : ` data-quote="Conte quando será o evento e a equipe consulta a disponibilidade da carretinha para você." data-signup="Faça seu cadastro e receba ofertas e novidades da Anima Kids Festa pelo WhatsApp."`}${invalid(error, 'intro')}>${h(v('intro', form?.intro ?? 'Conte quando será o evento e a equipe consulta a disponibilidade da carretinha para você.'))}</textarea>${fieldError(error, 'intro')}</label>
+      <label>Texto do botão<input name="submit_label" required maxlength="60" value="${h(v('submit_label', form?.submit_label ?? 'Consultar disponibilidade e orçamento'))}"${form ? '' : ` data-quote="Consultar disponibilidade e orçamento" data-signup="QUERO ME CADASTRAR"`}${invalid(error, 'submit_label')}>${fieldError(error, 'submit_label')}</label>
+      <label>Mensagem depois do envio<textarea name="success_message" rows="2" maxlength="300"${form ? '' : ` data-quote="Recebemos seu pedido. A equipe da Anima Kids Festa vai entrar em contato pelo WhatsApp informado." data-signup="Cadastro recebido! Agora você fica por dentro das nossas ofertas e novidades."`}${invalid(error, 'success_message')}>${h(v('success_message', form?.success_message ?? 'Recebemos seu pedido. A equipe da Anima Kids Festa vai entrar em contato pelo WhatsApp informado.'))}</textarea>${fieldError(error, 'success_message')}</label>
       <fieldset class="swatches"><legend>Cor da página</legend>${Object.entries(themes).map(([key, label]) => `<label class="swatch swatch-${key}"><input type="radio" name="theme" value="${key}"${(v('theme', form?.theme ?? 'pink')) === key ? ' checked' : ''}><span>${label}</span></label>`).join('')}</fieldset>
       ${isDefault ? '' : `<label class="switch"><input type="checkbox" name="active" value="1"${flag('active', form ? form.active : true)}><span>Página no ar</span></label>`}
     </section>
+    ${textsSection}
+    ${signupSection}
     <details class="card"${values || form ? '' : ' open'}><summary><h2>Perguntas</h2><span class="muted">Nome e WhatsApp são sempre pedidos</span></summary><div class="fields">
-      <div class="field-pair"><label>Pergunta do nome<input name="label_name" maxlength="120" value="${h(v('label_name', current?.labels.name ?? 'Nome do responsável pela festa'))}"${invalid(error, 'label_name')}></label>
+      <div class="field-pair"><label>Pergunta do nome<input name="label_name" maxlength="120" value="${h(v('label_name', current?.labels.name ?? 'Nome do responsável pela festa'))}"${form ? '' : ` data-quote="Nome do responsável pela festa" data-signup="Nome completo do responsável"`}${invalid(error, 'label_name')}></label>
       <label>Pergunta do WhatsApp<input name="label_phone" maxlength="120" value="${h(v('label_phone', current?.labels.phone ?? 'WhatsApp com DDD'))}"${invalid(error, 'label_phone')}></label></div>
-      ${standard('city', 'Cidade do evento')}${standard('date', 'Data do evento')}
+      ${quoteOnly(`${standard('city', 'Cidade do evento')}${standard('date', 'Data do evento')}
       ${standard('type', 'Tipo de evento', `<label>Opções <span class="optional">(uma por linha)</span><textarea name="type_options" rows="4"${invalid(error, 'type_options')}>${h(v('type_options', (current?.type.options ?? ['Aniversário infantil', 'Evento escolar', 'Evento de empresa', 'Outro']).join('\n')))}</textarea>${fieldError(error, 'type_options')}</label>`)}
       ${standard('notes', 'Observações livres')}
-      ${standard('birthday', 'Aniversário (nome e data, com autorização)', '<p class="muted small-note">Pede o primeiro nome e a data de nascimento do aniversariante, com autorização do responsável. Os dados vão para Clientes e geram lembretes.</p>')}
+      ${standard('birthday', 'Aniversário (nome e data, com autorização)', '<p class="muted small-note">Pede o primeiro nome e a data de nascimento do aniversariante, com autorização do responsável. Os dados vão para Clientes e geram lembretes.</p>')}`)}
       <h3>Perguntas extras</h3><p class="muted">Preencha o bloco "Nova pergunta" e salve. Um novo bloco em branco aparece depois.</p>
       ${all.map((question, index) => questionEditor(question, index, error)).join('')}</div></details>
     <div class="save-bar"><button class="button button-primary">${form ? 'Salvar alterações' : 'Criar página'}</button></div>
@@ -906,9 +1016,10 @@ export function reports(user: User, data: Report) {
 export function privacy() {
   const section = (title: string, body: string) => `<h2>${title}</h2>${body}`;
   return layout('Política de privacidade', `<section class="section creme"><div class="wrap narrow prose">
-    <h1 class="title-outline">Política de privacidade</h1><p class="muted">Última atualização: 11/12/2026</p>
+    <h1 class="title-outline">Política de privacidade</h1><p class="muted">Última atualização: 14/12/2026</p>
     <p>Esta política explica como a ${brand.name} trata os dados pessoais enviados pelo site, conforme a Lei Geral de Proteção de Dados (Lei 13.709/2018).</p>
     ${section('Quais dados coletamos', '<p>Nos formulários do site: nome do responsável, WhatsApp, cidade, data e tipo do evento, as respostas que você escolher dar e a página ou link pelo qual você chegou (por exemplo, Instagram ou cartão de visita).</p><p>Se você quiser e autorizar, guardamos também o <strong>primeiro nome e a data de nascimento do aniversariante</strong>, só para lembrar você do próximo aniversário. Não pedimos sobrenome, documento nem foto da criança. Você pode pedir para apagar a qualquer momento pelo WhatsApp.</p>')}
+    ${section('Cadastro promocional', '<p>Nas páginas de cadastro (por exemplo, na praça) pedimos o nome completo e o WhatsApp do responsável e, se você quiser, o e-mail e a sua data de nascimento. Também pedimos o nome completo e a data de nascimento de cada criança. Esse cadastro só é concluído com a sua autorização expressa para receber ofertas, novidades e lembretes de aniversário pelo WhatsApp. Guardamos a data, o horário e a versão do texto que você aceitou. Você pode cancelar quando quiser pelo WhatsApp, e a autorização para ofertas não vale para outras finalidades.</p><p>Para confirmar que o número é seu, mostramos um código que você envia para o nosso WhatsApp.</p>')}
     ${section('Para que usamos', '<p>Para responder ao seu pedido, consultar a disponibilidade da data, enviar a proposta e organizar o atendimento. A origem do contato serve para sabermos quais canais de divulgação funcionam.</p>')}
     ${section('Fotos e vídeos dos eventos', '<p>Só publicamos fotos e vídeos em que crianças apareçam com a autorização do responsável, dada no formulário ou em termo assinado. A autorização pode ser retirada a qualquer momento pelo WhatsApp. Publicações novas param na hora e as já feitas são removidas em até 15 dias.</p>')}
     ${section('Com quem compartilhamos', '<p>Não vendemos nem compartilhamos seus dados para fins de marketing de terceiros. Os dados ficam em serviços de hospedagem e banco de dados contratados para operar o site (Vercel e Supabase), que seguem padrões de segurança.</p>')}

@@ -974,3 +974,46 @@ a.cal-num:hover { background: #F2F4F7; }
 .row form.row-panel { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; padding: .75rem; border-radius: var(--c-radius); background: #F6F7F9; }
 .row form.row-panel label { flex: 1 1 16rem; }
 .row form.row-panel .small-note { flex-basis: 100%; margin: 0; }
+
+/* Cadastro promocional (praça) */
+.children { display: grid; gap: .75rem; border: 0; padding: 0; margin: 0; }
+.children > legend { font-weight: 700; margin-bottom: .35rem; }
+.child-row { display: grid; gap: .5rem; padding: .85rem; border-radius: 1rem; background: #fff; border: 2px dashed var(--line); }
+.child-title { margin: 0; font-weight: 700; color: var(--navy); }
+.child-row .pair { display: grid; gap: .6rem; }
+@media (min-width: 34rem) { .child-row .pair { grid-template-columns: 1.4fr 1fr; } }
+.child-row label { display: grid; gap: .3rem; font-size: .92rem; }
+.link-button { justify-self: start; background: none; border: 0; padding: 0; color: var(--pink-deep); font: inherit; font-size: .85rem; text-decoration: underline; cursor: pointer; }
+.link-button[hidden] { display: none; }
+.required-consent { padding: .8rem; border-radius: 1rem; background: var(--sun-soft); }
+.verify-box { display: grid; gap: .6rem; justify-items: center; margin: 1rem 0; padding: 1rem; border-radius: 1.25rem; background: var(--green-soft); }
+.verify-box p { margin: 0; }
+.verify-title { font-weight: 800; color: var(--navy); font-size: 1.1rem; }
+.verify-code { font-size: 1.15em; letter-spacing: .12em; }
+
+/* CRM: WhatsApp, avisos de aniversário e editor de páginas */
+.wa-status { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .78rem; font-weight: 600; background: #EEF0F3; color: var(--c-muted); }
+.wa-status.wa-verified { background: #E3F8E4; color: #1F6B25; }
+.wa-status.wa-pending { background: #FFF4D6; color: #8A5A00; }
+.wa-status.wa-failed { background: #FDE8E7; color: #B42318; }
+.birthday-panel { margin-bottom: 1rem; }
+.panel-title { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.panel-title h2 { display: inline-flex; align-items: center; gap: .45rem; margin: 0; }
+.bday-groups { display: grid; gap: 1rem; margin-top: .75rem; }
+@media (min-width: 64rem) { .bday-groups { grid-template-columns: 1fr 1fr; } }
+.bday-group h3 { margin: 0 0 .4rem; font-size: .85rem; color: var(--c-muted); }
+.bday-group .count { display: inline-block; min-width: 1.3rem; padding: 0 .35rem; border-radius: 999px; background: #EEF0F3; text-align: center; }
+.bday-list { display: grid; gap: .45rem; margin: 0; padding: 0; list-style: none; }
+.bday-item { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; padding: .55rem .7rem; border-radius: var(--c-radius); background: #F6F7F9; }
+.bday-main { display: grid; flex: 1 1 8rem; min-width: 0; }
+.bday-item { flex-wrap: nowrap; }
+@media (max-width: 30rem) { .bday-item { flex-wrap: wrap; } }
+.bday-main .muted { font-size: .8rem; }
+.bday-actions { display: flex; align-items: center; gap: .35rem; }
+.tag-lead { background: #FFE1EC; color: #A3003F; }
+.icon-button.whats { color: #1F8A4C; }
+.kind-picker { display: grid; gap: .4rem; border: 0; padding: 0; margin: 0; }
+.kind-picker legend { font-weight: 600; margin-bottom: .3rem; }
+.consent-preview { padding: .75rem; border-radius: var(--c-radius); background: #F6F7F9; font-size: .85rem; }
+.consent-preview p { margin: .3rem 0 0; color: var(--c-muted); }
+.card .facts + .row-actions { margin-top: .9rem; }

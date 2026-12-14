@@ -6,7 +6,8 @@ import { db, fold } from './db.ts';
 import { allowLogin, authenticate, checkPassword, clearLogin, createReset, currentUser, endSession, hashPassword, newSession, resetUser, setPassword, validAccount, validPassword } from './auth.ts';
 import type { User } from './auth.ts';
 import { addEntry, financeMonth, removeEntry } from './finance.ts';
-import { addBirthday, createClient, getClient, listClients, removeBirthday, updateClient, upcomingBirthdays } from './clients.ts';
+import { closeBirthdayAlert, openBirthdayAlerts, syncBirthdayAlerts } from './reminders.ts';
+import { addBirthday, todayIso, createClient, getClient, listClients, removeBirthday, updateClient, upcomingBirthdays } from './clients.ts';
 import { canEdit, capture, createEvent, getLead, moveLead, selectLead, stages, updateLead, validDate } from './crm.ts';
 import type { Fields } from './crm.ts';
 import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
@@ -15,6 +16,8 @@ import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
 import { imageTermPdf, proposalPdf, reportPdf } from './pdf.ts';
 import { monthShort } from './charts.ts';
+import { revokeMarketing, setWhatsappStatus, signup } from './signup.ts';
+import type { WhatsappStatus } from './signup.ts';
 import { deleteClient, deleteForm, deleteLead, deleteLink, deleteUser } from './erase.ts';
 import { defaultSlug, FormError, formFromFields, getForm, getFormBySlug, listForms, saveForm } from './forms.ts';
 import { destination, getLink, linkByCode, linkBySlug, linkFromFields, linkPath, saveLink } from './links.ts';
@@ -118,6 +121,21 @@ async function getDashboard(params: URLSearchParams, limit = 500) {
 }
 
 /** Avisa por e-mail quando entra um lead novo (NOTIFY_EMAIL ou e-mail dos administradores). */
+/** Reorganiza as linhas de crianças ao adicionar ou remover uma (sem JavaScript). */
+function childRows(fields: Fields) {
+  const kids: [string, string][] = [];
+  for (let index = 0; index < 40; index++) {
+    if (fields[`child_name_${index}`] === undefined && fields[`child_date_${index}`] === undefined) continue;
+    if (fields.remove_child === String(index)) continue;
+    kids.push([fields[`child_name_${index}`] || '', fields[`child_date_${index}`] || '']);
+  }
+  if (fields.add_child) kids.push(['', '']);
+  const rest = Object.fromEntries(Object.entries(fields).filter(([key]) => !/^child_(?:name|date)_\d+$|^(?:add_child|remove_child|children_count)$/.test(key)));
+  kids.forEach(([name, date], index) => { rest[`child_name_${index}`] = name; rest[`child_date_${index}`] = date; });
+  rest.children_count = String(Math.max(1, kids.length));
+  return rest;
+}
+
 async function notifyLead(lead: NonNullable<Awaited<ReturnType<typeof capture>>>, origin: string) {
   await sendPush({ title: `Novo lead: ${lead.name}`, body: [lead.type, lead.city, lead.date && lead.date.split('-').reverse().join('/'), lead.form].filter(Boolean).join(' · '), url: `/crm/oportunidades/${lead.id}`, tag: 'lead-' + lead.id })
     .catch(error => console.error('Aviso de lead não enviado:', error.message));
@@ -239,6 +257,23 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   if (page) {
     if (!page.active) return html(res, unavailable(), 404);
     if (method === 'GET') return html(res, quoteStart(page, url.searchParams));
+    if (method === 'POST' && page.kind === 'signup') {
+      const fields = await form(req);
+      // Sem JavaScript, "Adicionar outra criança" e "Remover" voltam a mesma tela com uma linha a mais ou a menos.
+      if (fields.add_child || fields.remove_child) return html(res, quote(page, childRows(fields)));
+      try {
+        const done = await signup(fields, page);
+        if (done.created) {
+          await notifyLead({ id: done.id, name: done.name, phone: done.phone, city: '', date: '', type: `Cadastro com ${done.children.length} ${done.children.length === 1 ? 'criança' : 'crianças'}`, form: done.form, link: done.link, source: done.source }, originOf(req));
+        }
+        return html(res, thanks(page, { code: done.code, status: done.status }), 200);
+      } catch (error) {
+        const issue = error as Issue;
+        if (!issue.status) console.error('Falha ao gravar cadastro:', issue.message);
+        const message = issue.status ? issue.message : 'Não foi possível gravar seu cadastro agora. Seus dados foram mantidos. Tente enviar novamente.';
+        return html(res, quote(page, fields, { message, field: issue.field }), issue.status || 503);
+      }
+    }
     if (method === 'POST') {
       const fields = await form(req);
       try {
@@ -341,7 +376,10 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     }
     if (method === 'GET' && path === '/crm') {
       const { rows, totals } = await getDashboard(url.searchParams);
-      return html(res, deletedNotice(await dashboard(user, url.searchParams, rows, totals, url.searchParams.get('view') === 'lista'), url));
+      const list = url.searchParams.get('view') === 'lista';
+      const today = todayIso();
+      if (!list) await syncBirthdayAlerts(today);
+      return html(res, deletedNotice(await dashboard(user, url.searchParams, rows, totals, list, list ? [] : await openBirthdayAlerts(today)), url));
     }
     if (method === 'GET' && path === '/crm/menu') return html(res, menu(user));
     if (path === '/crm/conta') {
@@ -472,6 +510,22 @@ async function route(req: IncomingMessage, res: ServerResponse) {
         }
       }
     }
+    const alertDone = path.match(/^\/crm\/aniversarios\/([1-9][0-9]{0,14})\/feito$/);
+    if (alertDone && method === 'POST') {
+      await closeBirthdayAlert(Number(alertDone[1]), user.id);
+      return redirect(res, '/crm#aniversarios');
+    }
+    const whatsapp = path.match(/^\/crm\/clientes\/([1-9][0-9]{0,14})\/whatsapp$/);
+    if (whatsapp && method === 'POST') {
+      const fields = await form(req);
+      await setWhatsappStatus(Number(whatsapp[1]), fields.status as WhatsappStatus, user.id);
+      return redirect(res, `/crm/clientes/${whatsapp[1]}?whatsapp=1#whatsapp`);
+    }
+    const optOut = path.match(/^\/crm\/clientes\/([1-9][0-9]{0,14})\/ofertas\/retirar$/);
+    if (optOut && method === 'POST') {
+      await revokeMarketing(Number(optOut[1]));
+      return redirect(res, `/crm/clientes/${optOut[1]}?ofertas=1#whatsapp`);
+    }
     const erase = path.match(/^\/crm\/(oportunidades|clientes)\/([1-9][0-9]{0,14})\/excluir$/);
     if (erase && method === 'POST') {
       if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem excluir dados.');
@@ -486,7 +540,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       const data = await getClient(id);
       if (!data) throw httpError(404, 'Cliente não encontrado.');
       const base = `/crm/clientes/${id}`;
-      if (method === 'GET' && !clientMatch[2]) return html(res, clientPage(user, data, url.searchParams.has('salvo') ? 'Dados salvos.' : url.searchParams.has('aniversario') ? 'Aniversário salvo.' : ''));
+      if (method === 'GET' && !clientMatch[2]) return html(res, clientPage(user, data, url.searchParams.has('salvo') ? 'Dados salvos.' : url.searchParams.has('aniversario') ? 'Aniversário salvo.' : url.searchParams.has('whatsapp') ? 'Situação do WhatsApp atualizada.' : url.searchParams.has('ofertas') ? 'Autorização de ofertas retirada.' : ''));
       if (method === 'POST') {
         const fields = await form(req);
         if (clientMatch[2] === '/aniversarios/apagar') {

@@ -154,3 +154,25 @@ document.querySelectorAll('[data-stage-select]').forEach(select => {
   select.addEventListener('change', sync);
   sync();
 });
+
+// Editor de páginas: mostra os campos do tipo escolhido (orçamento ou cadastro promocional).
+document.querySelectorAll('[data-kind-select]').forEach(radio => {
+  const form = radio.closest('form');
+  const sync = () => {
+    const kind = form.querySelector('[data-kind-select]:checked')?.value || 'quote';
+    form.querySelectorAll('.when-quote').forEach(el => el.classList.toggle('is-hidden', kind !== 'quote'));
+    form.querySelectorAll('.when-signup').forEach(el => el.classList.toggle('is-hidden', kind !== 'signup'));
+  };
+  // Textos e opções que ainda estão no padrão do tipo anterior passam para o padrão do novo tipo.
+  form.dataset.kind ||= form.querySelector('[data-kind-select]:checked')?.value || 'quote';
+  radio.addEventListener('change', () => {
+    const previous = form.dataset.kind;
+    const kind = form.querySelector('[data-kind-select]:checked')?.value || 'quote';
+    form.querySelectorAll('[data-quote][data-signup]').forEach(input => {
+      if (input.type === 'checkbox') { if (input.checked === (input.dataset[previous] === '1')) input.checked = input.dataset[kind] === '1'; }
+      else if (input.value.trim() === input.dataset[previous]) input.value = input.dataset[kind];
+    });
+    form.dataset.kind = kind;
+  });
+  radio.addEventListener('change', sync);
+});

@@ -14,7 +14,7 @@ function asset(value = '') {
 export const brand = {
   name: 'Anima Kids Festa',
   title: 'Leve a carretinha da Anima Kids Festa para a sua festa',
-  description: 'Conte onde e quando será o evento para consultar a disponibilidade e solicitar um orçamento.',
+  description: 'Conte quando será o evento para consultar a disponibilidade e solicitar um orçamento.',
   cta: 'Consultar disponibilidade e orçamento',
   logo: asset(env.BRAND_LOGO || emblemSmall),
   mascot: asset(env.BRAND_MASCOT || emblem),
@@ -27,7 +27,7 @@ export const brand = {
   testimonials: [] as { quote: string; attribution: string }[],
   faq: [
     { question: 'Posso pedir orçamento sem ter a data definida?', answer: 'Sim. Marque “Ainda não defini a data” no formulário. Você pode combinar a data com a equipe depois.' },
-    { question: 'Como sei se a carretinha atende minha cidade?', answer: 'Informe a cidade no pedido de orçamento. A equipe verifica o atendimento e as condições para o endereço do evento.' },
+    { question: 'Quais cidades vocês atendem?', answer: 'No momento atendemos Rolim de Moura. Se a sua festa for em outra cidade, fale com a equipe pelo WhatsApp.' },
     { question: 'O pedido de orçamento já reserva a data?', answer: 'A reserva é confirmada com a equipe depois da consulta de disponibilidade e da aceitação da proposta.' }
   ]
 };

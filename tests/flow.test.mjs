@@ -96,7 +96,7 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   const failed = await post('/orcamento', next);
   assert.equal(failed.status, 503);
   const retained = await failed.text();
-  assert.match(retained, /value="Ariquemes"/);
+  assert.doesNotMatch(retained, /name="city"/);
   assert.match(retained, /Festa no salão/);
   assert.doesNotMatch(retained, /Recebemos seu pedido/);
   assert.equal(hidden(retained).request_id, next.request_id);
@@ -116,11 +116,11 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   const attendant = await signIn('attendant');
   const board = await text('/crm?view=lista&q=ana&origin=cartao&stage=new&owner=none', admin);
   assert.match(board, /Ana Teste/);
-  assert.match(board, /Porto Velho/);
-  assert.doesNotMatch(board, /Ariquemes/);
-  assert.match(await text('/crm?view=lista&q=999990123', admin), /Ariquemes/);
+  const secondId = (await one('SELECT max(id) AS id FROM opportunities')).id;
+  assert.doesNotMatch(board, new RegExp(`oportunidades/${secondId}"`));
+  assert.match(await text('/crm?view=lista&q=999990123', admin), new RegExp(`oportunidades/${secondId}"`));
   const lead = await text(leadPath, admin);
-  for (const expected of ['Ana Teste', 'Porto Velho', '17/04/2027', 'Aniversário infantil', 'Festa no salão', '5569999990123', '(69) 99999-0123', 'Site (página inicial)', 'instagram', 'ferias', 'cartao']) {
+  for (const expected of ['Ana Teste', '17/04/2027', 'Aniversário infantil', 'Festa no salão', '5569999990123', '(69) 99999-0123', 'Site (página inicial)', 'instagram', 'ferias', 'cartao']) {
     assert.ok(lead.includes(expected), 'Campo ausente: ' + expected);
   }
   const attendantId = Number((await one("SELECT id FROM users WHERE role='attendant'")).id);
@@ -211,7 +211,7 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   assert.match(phone, /Instalar app/);
   assert.equal((await post('/crm/celular/avisos', { endpoint: 'https://push.example/1', p256dh: 'x', auth: 'y' }, attendant)).status, 422);
   assert.equal((await request('/sw.js')).status, 200);
-  const otherPath = '/crm/oportunidades/' + (await one("SELECT id FROM opportunities WHERE city='Ariquemes'")).id;
+  const otherPath = '/crm/oportunidades/' + secondId;
   const other = await text(otherPath, admin);
   const lost = { ...hidden(other), owner: '1', stage: 'lost', lost_reason: 'Cliente mudou a data.' };
   assert.equal((await post(otherPath, { ...lost, lost_reason: '' }, admin)).status, 422);

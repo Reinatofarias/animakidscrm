@@ -20,10 +20,39 @@ export type FormConfig = {
   type: { enabled: boolean; required: boolean; label: string; options: string[] };
   notes: { enabled: boolean; label: string };
   birthday?: { enabled: boolean; label: string };
+  /** Só nas páginas de cadastro promocional. */
+  signup?: { email: { enabled: boolean; label: string }; guardian_birth: { enabled: boolean; label: string }; children_label?: string };
+  /** Textos editáveis da página (selo, cartão, passos, vídeo, agradecimento). */
+  texts?: Partial<PageTexts>;
   questions: Question[];
 };
+export type PageTexts = {
+  sticker: string; card_title: string; card_subtitle: string; steps_enabled: boolean; steps: string[];
+  video_enabled: boolean; thanks_title: string; thanks_button: string;
+};
+export const formKinds = { quote: 'Orçamento (vai para o funil de vendas)', signup: 'Cadastro promocional (responsável e crianças)' } as const;
+export type FormKind = keyof typeof formKinds;
+export const textDefaults: Record<FormKind, PageTexts> = {
+  quote: {
+    sticker: 'A diversão vai até você!', card_title: 'Peça seu orçamento', card_subtitle: 'Sem compromisso. A resposta chega pelo WhatsApp.',
+    steps_enabled: true, steps: ['Você envia os dados da festa', 'A equipe consulta a disponibilidade', 'Você recebe a proposta pelo WhatsApp'],
+    video_enabled: true, thanks_title: 'Pedido recebido!', thanks_button: 'Falar agora no WhatsApp'
+  },
+  signup: {
+    sticker: 'Cadastro Anima Kids', card_title: 'Faça seu cadastro', card_subtitle: 'Leva menos de 2 minutos.',
+    steps_enabled: false, steps: ['Você faz o cadastro', 'Confirma seu WhatsApp', 'Recebe as ofertas e o benefício'],
+    video_enabled: false, thanks_title: 'Cadastro feito!', thanks_button: 'Confirmar meu WhatsApp'
+  }
+};
+/** Textos da página com os padrões do tipo preenchendo o que não foi editado. */
+export const textsOf = (form: Pick<CaptureForm, 'kind' | 'config'> | undefined, kind: FormKind = form?.kind ?? 'quote'): PageTexts => {
+  const base = textDefaults[kind];
+  const saved = form?.config?.texts ?? {};
+  return { ...base, ...saved, steps: base.steps.map((step, index) => saved.steps?.[index] || step) };
+};
+export const signupDefaults = { email: { enabled: true, label: 'E-mail' }, guardian_birth: { enabled: true, label: 'Sua data de nascimento' }, children_label: 'Crianças' };
 export type CaptureForm = {
-  id: number; slug: string; name: string; headline: string; intro: string; submit_label: string;
+  id: number; slug: string; kind: FormKind; name: string; headline: string; intro: string; submit_label: string;
   success_message: string; theme: Theme; config: FormConfig; active: boolean; updated_at: string; leads?: number;
 };
 export const themes = { pink: 'Pink festa', sky: 'Azul céu', sun: 'Amarelo sol', purple: 'Roxo' } as const;
@@ -45,7 +74,7 @@ export class FormError extends Error {
 
 function parse(row: Record<string, unknown> | undefined): CaptureForm | undefined {
   if (!row) return;
-  return { ...row, id: Number(row.id), leads: Number(row.leads ?? 0), config: json(row.config, {}), active: row.active === true || row.active === 1 } as unknown as CaptureForm;
+  return { ...row, kind: row.kind === 'signup' ? 'signup' : 'quote', id: Number(row.id), leads: Number(row.leads ?? 0), config: json(row.config, {}), active: row.active === true || row.active === 1 } as unknown as CaptureForm;
 }
 export const getForm = async (id: number) => parse(await db.get('SELECT * FROM forms WHERE id=?', id));
 export const getFormBySlug = async (slug: string) => parse(await db.get('SELECT * FROM forms WHERE slug=?', slug));
@@ -87,6 +116,7 @@ export async function formFromFields(fields: Record<string, string>, current?: C
   if (await slugTaken(slug, { form: current?.id })) throw new FormError('Esse endereço já está em uso. Escolha outro.', 'slug');
   const theme = fields.theme as Theme;
   if (!Object.hasOwn(themes, theme)) throw new FormError('Escolha uma cor para a página.', 'theme');
+  const kind: FormKind = isDefault ? 'quote' : current && !fields.kind ? current.kind : fields.kind === 'signup' ? 'signup' : 'quote';
   const typeOptions = lines(fields.type_options);
   const config: FormConfig = {
     labels: {
@@ -98,9 +128,33 @@ export async function formFromFields(fields: Record<string, string>, current?: C
     type: { enabled: fields.type_enabled === '1', required: fields.type_required === '1', label: text(fields, 'type_label', 'Pergunta do tipo de evento', 2, 120), options: typeOptions },
     notes: { enabled: fields.notes_enabled === '1', label: text(fields, 'notes_label', 'Pergunta das observações', 2, 120) },
     birthday: { enabled: fields.birthday_enabled === '1', label: (fields.birthday_label || '').trim().slice(0, 120) || birthdayLabel },
+    texts: {
+      sticker: text(fields, 'text_sticker', 'Selo acima do título', 0, 60),
+      card_title: text(fields, 'text_card_title', 'Título do formulário', 0, 80),
+      card_subtitle: text(fields, 'text_card_subtitle', 'Frase abaixo do título do formulário', 0, 140),
+      steps_enabled: fields.steps_enabled === '1',
+      steps: [0, 1, 2].map(index => text(fields, `text_step_${index}`, `Passo ${index + 1}`, 0, 80)),
+      video_enabled: fields.video_enabled === '1',
+      thanks_title: text(fields, 'text_thanks_title', 'Título após o envio', 0, 60),
+      thanks_button: text(fields, 'text_thanks_button', 'Botão após o envio', 0, 60)
+    },
     questions: []
   };
-  if (config.type.enabled && (typeOptions.length < 2 || typeOptions.length > 20 || typeOptions.some(item => item.length > 80))) {
+  // Campos vazios ou iguais a um texto padrão não são guardados: a página usa o padrão do seu tipo.
+  const isDefaultText = (key: string, value: unknown) => (['quote', 'signup'] as FormKind[]).some(type => (textDefaults[type] as Record<string, unknown>)[key] === value);
+  const saved = config.texts as Record<string, unknown>;
+  for (const [key, value] of Object.entries(saved)) if (typeof value === 'string' && (value === '' || isDefaultText(key, value))) delete saved[key];
+  const steps = (saved.steps as string[]).map((step, index) => step && !(['quote', 'signup'] as FormKind[]).some(type => textDefaults[type].steps[index] === step) ? step : '');
+  if (steps.some(Boolean)) saved.steps = steps; else delete saved.steps;
+  if (kind === 'signup') {
+    config.signup = {
+      email: { enabled: fields.signup_email_enabled === '1', label: (fields.signup_email_label || '').trim().slice(0, 120) || signupDefaults.email.label },
+      guardian_birth: { enabled: fields.signup_birth_enabled === '1', label: (fields.signup_birth_label || '').trim().slice(0, 120) || signupDefaults.guardian_birth.label },
+      children_label: (fields.signup_children_label || '').trim().slice(0, 80) || signupDefaults.children_label
+    };
+    config.city.enabled = false; config.date.enabled = false; config.type.enabled = false; config.notes.enabled = false; config.birthday!.enabled = false;
+  }
+  if (kind === 'quote' && config.type.enabled && (typeOptions.length < 2 || typeOptions.length > 20 || typeOptions.some(item => item.length > 80))) {
     throw new FormError('Informe de 2 a 20 tipos de evento, um por linha, com até 80 caracteres cada.', 'type_options');
   }
   const count = Math.min(Number(fields.q_count) || 0, 40);
@@ -126,6 +180,7 @@ export async function formFromFields(fields: Record<string, string>, current?: C
   config.questions = questions.sort((a, b) => a.order - b.order).map(({ order: _order, ...question }) => question);
   return {
     slug,
+    kind,
     name: text(fields, 'name', 'Nome interno', 2, 80),
     headline: text(fields, 'headline', 'Título da página', 2, 90),
     intro: text(fields, 'intro', 'Texto de apoio', 0, 400),
@@ -138,11 +193,11 @@ export async function formFromFields(fields: Record<string, string>, current?: C
 }
 
 export async function saveForm(id: number | null, data: Awaited<ReturnType<typeof formFromFields>>, user: User) {
-  const values = [data.slug, data.name, data.headline, data.intro, data.submit_label, data.success_message, data.theme, JSON.stringify(data.config), data.active, user.id];
+  const values = [data.slug, data.kind, data.name, data.headline, data.intro, data.submit_label, data.success_message, data.theme, JSON.stringify(data.config), data.active, user.id];
   if (id === null) {
-    return Number((await db.get('INSERT INTO forms (slug,name,headline,intro,submit_label,success_message,theme,config,active,updated_by) VALUES (?,?,?,?,?,?,?,?::jsonb,?,?) RETURNING id', ...values))!.id);
+    return Number((await db.get('INSERT INTO forms (slug,kind,name,headline,intro,submit_label,success_message,theme,config,active,updated_by) VALUES (?,?,?,?,?,?,?,?,?::jsonb,?,?) RETURNING id', ...values))!.id);
   }
-  await db.run('UPDATE forms SET slug=?,name=?,headline=?,intro=?,submit_label=?,success_message=?,theme=?,config=?::jsonb,active=?,updated_by=?,updated_at=now() WHERE id=?', ...values, id);
+  await db.run('UPDATE forms SET slug=?,kind=?,name=?,headline=?,intro=?,submit_label=?,success_message=?,theme=?,config=?::jsonb,active=?,updated_by=?,updated_at=now() WHERE id=?', ...values, id);
   return id;
 }
 

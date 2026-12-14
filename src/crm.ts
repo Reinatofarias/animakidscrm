@@ -80,7 +80,7 @@ export function readBirthday(fields: Fields) {
   return { name: name.charAt(0).toUpperCase() + name.slice(1), date };
 }
 
-export const selectLead = 'SELECT o.*, c.phone, u.name AS owner, f.name AS form_name, f.slug AS form_slug, lk.name AS link_name FROM opportunities o JOIN contacts c ON c.id=o.contact_id LEFT JOIN users u ON u.id=o.owner_id LEFT JOIN forms f ON f.id=o.form_id LEFT JOIN links lk ON lk.id=o.link_id';
+export const selectLead = 'SELECT o.*, c.phone, c.whatsapp_status, u.name AS owner, f.name AS form_name, f.slug AS form_slug, f.kind AS form_kind, lk.name AS link_name FROM opportunities o JOIN contacts c ON c.id=o.contact_id LEFT JOIN users u ON u.id=o.owner_id LEFT JOIN forms f ON f.id=o.form_id LEFT JOIN links lk ON lk.id=o.link_id';
 export type Lead = Row;
 export const getLead = (id: number, tx: Db = db, lock = false) => tx.get(selectLead + ' WHERE o.id=?' + (lock ? ' FOR UPDATE OF o' : ''), id);
 export const owners = () => db.all('SELECT id,name FROM users WHERE active ORDER BY name');
