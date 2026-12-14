@@ -1301,3 +1301,26 @@ dialog.modal { scroll-margin-top: 5rem; }
 .goal-bar.is-money > span { background: linear-gradient(90deg, #22A04B, var(--sky)); }
 .item-list li.with-action { display: flex; align-items: center; padding-right: 1.1rem; }
 .item-list li.with-action .item-row { flex: 1; min-width: 0; }
+.tag-ok { background: var(--green-soft); color: #1E6B23; gap: .25rem; }
+.tag-ok .icon { width: .85rem; height: .85rem; }
+.copy-row { display: flex; gap: .4rem; flex-wrap: wrap; margin: .5rem 0; }
+.crm .copy-row input { flex: 1 1 14rem; margin: 0; font-size: .82rem; background: #F8F9FC; }
+.date-status { margin: .35rem 0 0; font-size: .85rem; font-weight: 600; }
+.date-status.is-free { color: #1E6B23; }
+.date-status.is-busy { color: #B42318; }
+.proposal-card .form-body { display: grid; gap: .6rem; }
+.proposal-card h2 { font-size: 1.05rem; margin: .8rem 0 0; color: var(--navy); }
+.proposal-facts { display: grid; grid-template-columns: 5rem 1fr; gap: .4rem .8rem; margin: .4rem 0; padding: .9rem 1rem; border-radius: .9rem; background: var(--sky-soft); }
+.proposal-facts dt { font-weight: 600; color: var(--navy); }
+.proposal-facts dd { margin: 0; }
+.proposal-list { margin: 0; padding-left: 1.2rem; display: grid; gap: .25rem; }
+.accept-form { display: grid; gap: .6rem; margin-top: .8rem; padding-top: 1rem; border-top: 2px dashed var(--sky-soft); }
+.accept-done { display: flex; gap: .8rem; align-items: flex-start; padding: 1rem; border-radius: .9rem; background: var(--green-soft); color: #14532D; }
+.accept-done .icon { flex: none; width: 1.6rem; height: 1.6rem; }
+.accept-done p { margin: .2rem 0 0; }
+.pix-box { margin-top: .8rem; padding: 1rem; border-radius: .9rem; border: 2px solid var(--sun); background: #FFFDF0; }
+.pix-box h2 { margin-top: 0; display: flex; align-items: center; gap: .4rem; }
+.pix-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 11rem) 1fr; align-items: start; }
+.pix-qr svg { width: 100%; height: auto; background: #fff; border-radius: .5rem; }
+.pix-code { width: 100%; font: .78rem/1.35 ui-monospace, monospace; word-break: break-all; padding: .5rem; border-radius: .5rem; border: 1px solid #D0D4DE; resize: none; }
+@media (max-width: 30rem) { .pix-grid { grid-template-columns: 1fr; } .pix-qr { max-width: 12rem; margin: 0 auto; } }

@@ -298,3 +298,13 @@ document.addEventListener('click', event => {
   form.querySelector('[data-delete-action]').disabled = !id;
   dialog.showModal();
 });
+
+// Botões "Copiar": copiam o texto do campo marcado com data-copy-source mais próximo.
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-copy]');
+  if (!button) return;
+  const source = button.parentElement.querySelector('[data-copy-source]') || button.closest('section, div')?.querySelector('[data-copy-source]');
+  if (!source) return;
+  try { await navigator.clipboard.writeText(source.value); } catch { source.select(); document.execCommand('copy'); }
+  const old = button.textContent; button.textContent = 'Copiado!'; setTimeout(() => { button.textContent = old; }, 1600);
+});

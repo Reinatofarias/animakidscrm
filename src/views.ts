@@ -15,6 +15,7 @@ import type { getClient, UpcomingBirthday } from './clients.ts';
 import type { financeMonth } from './finance.ts';
 import { defaultFormConfig } from './defaults.ts';
 import { fillMessage, getSettings, settingDefaults as settingDefaultsView } from './settings.ts';
+import { depositOf, depositPix, ensureProposalToken } from './proposal.ts';
 import type { Settings } from './settings.ts';
 import { barList, columnChart, monthShort } from './charts.ts';
 import type { TrackedLink } from './links.ts';
@@ -365,6 +366,34 @@ export function thanks(form: CaptureForm, signup?: { code: string; status: strin
     <p><a href="/">Voltar à página inicial</a></p></div></div></div></section>`, undefined, 'public', pagePath(form.slug), form.theme);
 }
 
+/** Proposta pública (/p/<token>): o cliente vê os detalhes, copia o Pix do sinal e aceita. */
+export function proposalPage(lead: Lead, settings: Settings, opts: { token: string; pix: string; qr: string; deposit: number; justAccepted?: string }) {
+  const items = (text: unknown) => String(text || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => `<li>${h(line)}</li>`).join('');
+  const first = String(lead.contact_name || '').split(/\s+/)[0];
+  const accepted = Boolean(lead.accepted_at);
+  const state = opts.justAccepted === 'confirmed' ? `<div class="accept-done">${icon('check')}<div><strong>Proposta aceita e data confirmada!</strong><p>Sua festa está na nossa agenda. Para garantir de vez, faça o Pix do sinal abaixo e mande o comprovante no WhatsApp.</p></div></div>`
+    : accepted ? `<div class="accept-done">${icon('check')}<div><strong>Proposta aceita em ${timestamp(lead.accepted_at)}.</strong><p>${lead.stage === 'confirmed' ? 'Sua data está confirmada na agenda.' : 'A equipe vai falar com você pelo WhatsApp para acertar a data.'}</p></div></div>` : '';
+  const pixBlock = opts.pix && opts.deposit > 0 ? `<section class="pix-box"><h2>${icon('wallet')} Sinal para garantir a data: ${money(opts.deposit)}</h2>
+      <div class="pix-grid"><div class="pix-qr" aria-label="QR Code do Pix">${opts.qr}</div><div><p>Abra o app do banco, escolha <strong>Pix copia e cola</strong> e cole o código:</p>
+      <textarea class="pix-code" readonly rows="3" aria-label="Pix copia e cola" data-copy-source>${h(opts.pix)}</textarea>
+      <button class="button button-navy small" type="button" data-copy>${icon('check')} Copiar código</button>
+      <p class="hint">Recebedor: ${h(settings.pix_name)}. Depois do pagamento, mande o comprovante no WhatsApp.</p></div></div></section>` : '';
+  return layout('Proposta Anima Kids Festa', `<section class="capture scene done">${scene}<div class="wrap narrow"><article class="form-card proposal-card"><div class="rainbow" aria-hidden="true"></div><div class="form-body">
+    <p class="sticker">${icon('star')} Proposta Anima Kids Festa</p>
+    <h1 class="display small dark">Olá, ${h(first)}! Esta é a sua proposta</h1>
+    ${state}
+    <dl class="proposal-facts"><dt>Evento</dt><dd>${h(lead.event_type || 'Festa')}</dd><dt>Data</dt><dd>${lead.event_date ? date(lead.event_date) : 'A combinar'}${lead.start_time ? ' · ' + h(lead.start_time) : ''}</dd>
+      <dt>Local</dt><dd>${lead.city ? h(lead.city) + ', ' : ''}${h(brand.serviceArea)}</dd><dt>Valor</dt><dd><strong>${lead.proposal_cents == null ? 'A combinar' : money(lead.proposal_cents)}</strong></dd></dl>
+    <h2>O que está incluso</h2><ul class="proposal-list">${items(lead.proposal_notes || settings.proposal_included)}</ul>
+    <h2>Condições</h2><ul class="proposal-list">${items(settings.proposal_conditions)}</ul>
+    <p class="hint">Proposta válida por ${h(settings.proposal_validity_days)} dias. <a href="/proposta/${h(opts.token)}/proposta.pdf" download>Baixar em PDF</a>.</p>
+    ${accepted ? '' : `<form class="accept-form" method="post" action="/proposta/${h(opts.token)}"><label class="check consent"><input type="checkbox" name="agree" value="1" required> <span>Li e aceito a proposta e as condições acima.</span></label>
+      <button class="button button-pink button-lg button-block">${icon('check')} Aceitar proposta</button><p class="hint">Ao aceitar, registramos a data, a hora e o aparelho usado, como comprovante do aceite.</p></form>`}
+    ${pixBlock}
+    ${brand.whatsapp ? `<p class="center"><a class="button button-whats" href="${wa(brand.whatsapp)}?text=${encodeURIComponent(`Olá! Sou ${lead.contact_name} e tenho uma dúvida sobre a proposta.`)}">${icon('chat')} Falar com a equipe</a></p>` : ''}
+  </div></article></div></section>`, undefined, 'public');
+}
+
 export function unavailable() {
   return layout('Página indisponível', `<section class="capture scene done">${scene}<div class="wrap narrow"><div class="form-card"><div class="rainbow" aria-hidden="true"></div><div class="form-body center">
     <h1 class="display small dark">Esta página não está mais no ar</h1><p class="lead dark">Você ainda pode pedir seu orçamento pela página principal.</p>
@@ -577,6 +606,11 @@ const whatsMenu = (row: Lead, user: User, settings: Settings, extras: MessageExt
 export async function detail(user: User, row: Lead, values?: Fields, error?: string, extras: MessageExtras = {}) {
   const ownerList = user.role === 'admin' ? await owners() : [];
   const settings = await getSettings();
+  // Link da proposta (aceite) e Pix do sinal entram nas mensagens prontas e no card "Proposta".
+  const token = await ensureProposalToken(Number(row.id));
+  const proposalLink = absolute('/proposta/' + token);
+  const pix = depositPix(row, settings);
+  extras = { link: proposalLink, pix, ...extras };
   const form: Record<string, unknown> = values || {
     ...row, owner: row.owner_id, proposal: row.proposal_cents == null ? '' : (Number(row.proposal_cents) / 100).toFixed(2).replace('.', ',')
   };
@@ -618,6 +652,11 @@ export async function detail(user: User, row: Lead, values?: Fields, error?: str
     `<a class="button button-ghost" href="/crm/oportunidades/${row.id}/proposta.pdf" download>${icon('download')} Proposta PDF</a>${whatsMenu(row, user, settings, extras)}`, ['/crm/funil', 'Funil'])}${alert(error)}
   <div class="detail-grid"><div class="stack">
     <section class="card"><h2>Contato e evento</h2><dl class="facts"><dt>WhatsApp</dt><dd><a href="${wa(row.phone)}" target="_blank" rel="noopener noreferrer">${h(phoneLabel(row.phone))}</a>${row.contact_id ? ` · <a href="/crm/clientes/${row.contact_id}">ficha do cliente</a>` : ''}</dd>${signupFacts || `<dt>Evento</dt><dd>${h(row.event_type || 'Tipo a definir')} · ${date(row.event_date)}${row.city ? ' · ' + h(row.city) : ''}</dd>`}${editable ? '' : `<dt>Responsável</dt><dd>${h(row.owner || 'Sem responsável')}</dd><dt>Proposta</dt><dd>${money(row.proposal_cents)}</dd>`}${row.lost_reason ? `<dt>Motivo da perda</dt><dd>${h(row.lost_reason)}</dd>` : ''}${row.notes ? `<dt>Observações</dt><dd class="preserve">${h(row.notes)}</dd>` : ''}<dt>Uso de imagem</dt><dd>${row.image_consent ? `Autorizado${row.image_consent_at ? ' em ' + timestamp(row.image_consent_at).slice(0, 10) : ''}` : 'Não autorizado'} · <a href="/crm/oportunidades/${row.id}/termo-imagem.pdf" download>termo em PDF</a></dd><dt>Origem</dt><dd>${h(row.link_name ? 'Link ' + row.link_name : origin)}${row.form_name && row.origin !== '/' ? '' : row.form_name ? ' · ' + h(row.form_name) : ''}${campaign ? ` <details class="tech inline"><summary>UTM</summary><dl>${campaign}</dl></details>` : ''}</dd></dl></section>
+    <section class="card proposal-status" id="proposta"><div class="card-title"><h2>${icon('send')} Proposta para o cliente</h2>${row.accepted_at ? `<span class="tag tag-ok">${icon('check')} Aceita em ${timestamp(row.accepted_at)}</span>` : '<span class="tag">Ainda não aceita</span>'}</div>
+      <p class="muted small-note">Mande o link pelo WhatsApp (mensagem "Enviar proposta"). O cliente vê a proposta, aceita com um toque${pix ? ' e paga o sinal pelo Pix' : ''}. Se a data estiver livre, o evento vai sozinho para Evento confirmado.</p>
+      <div class="copy-row"><input readonly value="${h(proposalLink)}" aria-label="Link da proposta" data-copy-source><button class="button button-ghost small" type="button" data-copy>Copiar link</button><a class="button button-ghost small" href="${h(proposalLink)}" target="_blank" rel="noopener">${icon('external')} Ver</a></div>
+      ${pix ? `<p class="muted small-note">Sinal: <strong>${money(depositOf(row, settings))}</strong> (${h(settings.deposit_percent)}% do valor). Quando o Pix cair, lance o recebimento no Financeiro abaixo.</p>` : user.role === 'admin' ? '<p class="muted small-note">Para o cliente pagar o sinal por Pix na proposta, cadastre a chave em <a href="/crm/configuracoes#pix">Configurações</a>.</p>' : ''}
+      ${row.accepted_at ? `<p class="muted small-note">Comprovante do aceite: ${timestamp(row.accepted_at)} · IP ${h(row.accepted_ip || '—')} · ${h(String(row.accepted_agent || '').slice(0, 80))}</p>` : ''}</section>
     ${financeCard(user, row, entries)}
     ${answers ? `<section class="card"><h2>Respostas da página</h2><dl>${answers}</dl></section>` : ''}
     <section class="card"><h2>Histórico</h2><ol class="timeline">${history.slice(0, 5).map(historyItem).join('')}</ol>${history.length > 5 ? `<details class="more"><summary>Ver mais ${history.length - 5}</summary><ol class="timeline">${history.slice(5).map(historyItem).join('')}</ol></details>` : ''}</section></div>

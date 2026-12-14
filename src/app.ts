@@ -12,7 +12,8 @@ import { canEdit, capture, owners, createEvent, getLead, moveLead, selectLead, s
 import type { Fields } from './crm.ts';
 import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
 import { getOverview } from './overview.ts';
-import { account, agenda, overview, configPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
+import { acceptProposal, busyDates, depositOf, depositPix, leadByToken } from './proposal.ts';
+import { account, agenda, overview, configPage, proposalPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
 import { imageTermPdf, proposalPdf, reportPdf } from './pdf.ts';
@@ -248,6 +249,39 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   }
   if (method === 'GET' && path === '/') return html(res, landing(url.searchParams));
   if (method === 'GET' && path === '/privacidade') return html(res, privacy());
+  // Datas já ocupadas, para o formulário do site avisar antes de enviar.
+  if (method === 'GET' && path === '/disponibilidade.json') {
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.end(JSON.stringify({ busy: await busyDates() }));
+  }
+  // Proposta com link de aceite.
+  const proposalMatch = path.match(/^\/proposta\/([\w-]{10,40})(\/proposta\.pdf)?$/);
+  if (proposalMatch) {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    const lead = await leadByToken(proposalMatch[1]);
+    if (!lead) throw httpError(404, 'Proposta não encontrada. Peça o link de novo para a equipe.');
+    const settings = await getSettings();
+    if (proposalMatch[2] && method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="proposta-anima-kids-festa.pdf"' });
+      return res.end(Buffer.from(await proposalPdf(lead, settings, String(lead.owner || 'Equipe Anima Kids Festa'))));
+    }
+    if (method === 'POST' && !proposalMatch[2]) {
+      const fields = await form(req);
+      if (fields.agree !== '1') throw httpError(422, 'Marque que leu e aceita a proposta.');
+      const forwarded = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+      const done = await acceptProposal(proposalMatch[1], forwarded, String(req.headers['user-agent'] || ''));
+      if (done.status === 'confirmed' || done.status === 'negotiation') {
+        await sendPush({ title: `Proposta aceita: ${done.name}`, body: done.status === 'confirmed' ? 'Data confirmada na agenda. Confira o sinal.' : 'Aceitou, mas a data precisa ser combinada.', url: `/crm/oportunidades/${done.id}`, tag: 'aceite-' + done.id }).catch(() => {});
+      }
+      return redirect(res, `/proposta/${proposalMatch[1]}?aceite=${done.status}`);
+    }
+    if (method === 'GET' && !proposalMatch[2]) {
+      const pix = depositPix(lead, settings);
+      const qr = pix ? await QRCode.toString(pix, { type: 'svg', margin: 1, width: 180 }) : '';
+      return html(res, proposalPage(lead, settings, { token: proposalMatch[1], pix, qr, deposit: depositOf(lead, settings), justAccepted: url.searchParams.get('aceite') || '' }));
+    }
+  }
   // Endereços antigos /p/<página> continuam funcionando.
   const legacy = path.match(/^\/p\/([a-z0-9]+(?:-[a-z0-9]+)*)$/);
   if (legacy && method === 'GET') return redirect(res, '/' + legacy[1] + url.search, 301);

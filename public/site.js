@@ -60,3 +60,33 @@
     }
   });
 })();
+
+// Pix copia e cola na proposta.
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-copy]');
+  if (!button) return;
+  const source = button.closest('section, div')?.querySelector('[data-copy-source]');
+  if (!source) return;
+  try { await navigator.clipboard.writeText(source.value); } catch { source.select(); document.execCommand('copy'); }
+  const old = button.innerHTML; button.textContent = 'Código copiado!'; setTimeout(() => { button.innerHTML = old; }, 1800);
+});
+
+// Formulário do site: avisa na hora se a data escolhida já tem festa confirmada.
+(() => {
+  const input = document.querySelector('input[name=date][type=date]');
+  if (!input) return;
+  const note = document.createElement('p');
+  note.className = 'date-status';
+  note.setAttribute('role', 'status');
+  input.insertAdjacentElement('afterend', note);
+  let busy = null;
+  const check = async () => {
+    if (!input.value) { note.textContent = ''; note.className = 'date-status'; return; }
+    busy ??= await fetch('/disponibilidade.json').then(r => r.json()).then(data => new Set(data.busy)).catch(() => new Set());
+    const taken = busy.has(input.value);
+    note.textContent = taken ? 'Essa data já tem uma festa confirmada. Escolha outra ou envie assim mesmo que a equipe procura uma solução.' : 'Data livre na agenda da carretinha!';
+    note.className = 'date-status ' + (taken ? 'is-busy' : 'is-free');
+  };
+  input.addEventListener('change', check);
+  if (input.value) check();
+})();

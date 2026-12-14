@@ -34,3 +34,42 @@ test('ecossistema: mensagens, retorno automático, metas e configurações', { t
   assert.match(await text('/crm', admin), /Meta do mês e funil[\s\S]*de 5/);
   assert.match(await text('/crm/configuracoes', admin), /id="mensagens"/);
 });
+
+test('ecossistema: proposta com aceite, Pix do sinal e datas ocupadas', { timeout: 30000 }, async t => {
+  const { one, post, text, signIn, request } = await startApp(t);
+  const admin = await signIn('admin');
+  assert.equal((await post('/crm/configuracoes', { pix_key: 'pix@animakids.test', deposit_percent: '30', pix_name: 'Anima Kids', pix_city: 'Rolim de Moura' }, admin)).status, 303);
+  const day = plusDays(30);
+  assert.equal((await post('/crm/agenda/novo', { name: 'Carla Souza', phone: '69999992222', event_date: day, status: 'proposal', proposal: '1000,00', back: '/crm/agenda' }, admin)).status, 303);
+  const lead = await one("SELECT id FROM opportunities WHERE contact_name='Carla Souza'");
+  const page = await text('/crm/oportunidades/' + lead.id, admin);
+  assert.match(page, /Proposta para o cliente/);
+  assert.match(page, /R\$\s300,00/);
+  const { proposal_token: token } = await one('SELECT proposal_token FROM opportunities WHERE id=' + lead.id);
+  assert.ok(token);
+  const publicPage = await text('/proposta/' + token);
+  assert.match(publicPage, /Olá, Carla! Esta é a sua proposta/);
+  assert.match(publicPage, /br\.gov\.bcb\.pix/);
+  assert.match(publicPage, /<svg/);
+  assert.equal((await request('/proposta/naoexiste12345')).status, 404);
+  // Sem marcar o aceite, não aceita.
+  assert.equal((await post('/proposta/' + token, {})).status, 422);
+  const accepted = await post('/proposta/' + token, { agree: '1' });
+  assert.equal(accepted.status, 303);
+  const after = await one('SELECT stage, accepted_at FROM opportunities WHERE id=' + lead.id);
+  assert.equal(after.stage, 'confirmed');
+  assert.ok(after.accepted_at);
+  assert.match(await text('/proposta/' + token), /Proposta aceita em/);
+  const busy = JSON.parse(await text('/disponibilidade.json'));
+  assert.ok(busy.busy.includes(day));
+  assert.doesNotMatch(await text('/disponibilidade.json'), /Carla/);
+  // Segundo cliente com a mesma data: aceita, mas fica em negociação.
+  assert.equal((await post('/crm/agenda/novo', { name: 'Davi Lima', phone: '69999993333', event_date: day, status: 'proposal', proposal: '900', back: '/crm/agenda', clash_ok: '1' }, admin)).status, 303);
+  const second = await one("SELECT id FROM opportunities WHERE contact_name='Davi Lima'");
+  await text('/crm/oportunidades/' + second.id, admin);
+  const token2 = (await one('SELECT proposal_token FROM opportunities WHERE id=' + second.id)).proposal_token;
+  await post('/proposta/' + token2, { agree: '1' });
+  assert.equal((await one('SELECT stage FROM opportunities WHERE id=' + second.id)).stage, 'negotiation');
+  // Pdf público da proposta.
+  assert.equal((await request('/proposta/' + token + '/proposta.pdf')).headers.get('content-type'), 'application/pdf');
+});
