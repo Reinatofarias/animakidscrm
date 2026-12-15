@@ -404,7 +404,7 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
 
 // Empresa e marca: a prévia e o sistema mudam de cor enquanto a cor é escolhida.
 document.querySelectorAll('[data-brand-color]').forEach(input => input.addEventListener('input', () => {
-  document.documentElement.style.setProperty(input.dataset.brandColor, input.value);
+  document.body.style.setProperty(input.dataset.brandColor, input.value);
   const code = input.parentElement.querySelector('code');
   if (code) code.textContent = input.value.toUpperCase();
 }));

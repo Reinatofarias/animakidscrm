@@ -1396,7 +1396,7 @@ dialog.modal { scroll-margin-top: 5rem; }
    Uma cor de destaque (--brand) e uma cor principal (--b-ink) vindas de /tema.css.
    Menu lateral na cor principal, barra de busca e "Novo" no topo, ícones monocromáticos.
    ========================================================================== */
-.app-shell {
+:root {
   --brand: #EC035B; --brand-hover: #CF0250; --brand-soft: #FDE6EF; --brand-tint: #FBCDDF; --brand-on: #fff;
   --b-ink: #152169; --b-ink-hover: #0E1650; --b-ink-soft: #EEF0F7; --b-ink-line: #DADDEC; --b-ink-on: #fff; --b-ink-2: #111B56;
 }
