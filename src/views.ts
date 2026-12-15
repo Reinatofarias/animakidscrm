@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { brand, config } from './config.ts';
+import { themeVersion } from './brand.ts';
 import { attributionKeys, eventTypes, stages, owners, canEdit } from './crm.ts';
 import type { Fields } from './crm.ts';
 import type { User } from './auth.ts';
@@ -28,6 +29,8 @@ export function h(value: unknown = '') {
 }
 
 const icons: Record<string, string> = {
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>',
+  chevron: '<path d="m7 10 5 5 5-5"/>',
   trash: '<path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-4 4 3 3"/>',
   truck: '<path d="M2 6h12v10H2z"/><path d="M14 10h4l4 4v2h-8"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/>',
@@ -111,32 +114,51 @@ const invalid = (error: { field?: string } | undefined, key: string) =>
   error?.field === key ? ` aria-invalid="true" aria-describedby="erro-${h(key)}"` : '';
 
 type NavItem = [href: string, label: string, iconName: string, adminOnly: boolean];
+/** Menu principal, agrupado pelo trabalho do dia: vender, operar o evento, cuidar do dinheiro e do site. */
 const navGroups: [string, NavItem[]][] = [
-  ['Comercial', [['/crm', 'Painel', 'home', false], ['/crm/funil', 'Funil', 'kanban', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/brincometro', 'Brincômetro', 'timer', false], ['/crm/clientes', 'Clientes', 'heart', false], ['/crm/financeiro', 'Financeiro', 'wallet', false], ['/crm/relatorios', 'Relatórios', 'trend', false]]],
-  ['Captação', [['/crm/site', 'Página inicial', 'star', true], ['/crm/paginas', 'Páginas', 'layout', true], ['/crm/links', 'Links', 'link', true]]],
-  ['Ajustes', [['/crm/equipe', 'Equipe', 'users', true], ['/crm/ajustes', 'Modelo de proposta', 'edit', true], ['/crm/configuracoes', 'Configurações', 'gear', true], ['/crm/celular', 'Celular e avisos', 'phone', false], ['/crm/conta', 'Minha conta', 'lock', false]]]
+  ['Vendas', [['/crm', 'Painel', 'home', false], ['/crm/funil', 'Funil', 'kanban', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/clientes', 'Clientes', 'users', false]]],
+  ['Operação', [['/crm/brincometro', 'Brincômetro', 'timer', false], ['/crm/ficha', 'Ficha do dia', 'truck', false]]],
+  ['Gestão', [['/crm/financeiro', 'Financeiro', 'wallet', false], ['/crm/relatorios', 'Relatórios', 'trend', false]]],
+  ['Site e divulgação', [['/crm/site', 'Página inicial', 'globe', true], ['/crm/paginas', 'Páginas de captura', 'layout', true], ['/crm/links', 'Links e QR Code', 'qr', true]]]
 ];
+/** Abas da área de Configurações (uma tela para cada assunto). */
+const settingsTabs: NavItem[] = [
+  ['/crm/configuracoes/marca', 'Empresa e marca', 'star', true], ['/crm/configuracoes', 'Mensagens, metas e Pix', 'chat', true], ['/crm/ajustes', 'Modelo de proposta', 'edit', true],
+  ['/crm/equipe', 'Equipe', 'users', true], ['/crm/celular', 'Celular e avisos', 'phone', false], ['/crm/conta', 'Minha conta', 'lock', false]
+];
+const settingsOf: Record<string, string> = {
+  'Empresa e marca': '/crm/configuracoes/marca', 'Configurações': '/crm/configuracoes', 'Modelo de proposta': '/crm/ajustes', 'Equipe': '/crm/equipe', 'Celular e avisos': '/crm/celular', 'Minha conta': '/crm/conta'
+};
 const sectionOf: Record<string, string> = {
   'Painel': '/crm', 'Funil': '/crm/funil', 'Oportunidade': '/crm/funil', 'Lista': '/crm/funil', 'Agenda': '/crm/agenda', 'Novo evento': '/crm/agenda', 'Relatórios': '/crm/relatorios', 'Financeiro': '/crm/financeiro', 'Clientes': '/crm/clientes', 'Cliente': '/crm/clientes', 'Novo cliente': '/crm/clientes', 'Páginas de captura': '/crm/paginas', 'Editar página': '/crm/paginas',
-  'Nova página': '/crm/paginas', 'Links': '/crm/links', 'Link': '/crm/links', 'Novo link': '/crm/links', 'Equipe': '/crm/equipe', 'Modelo de proposta': '/crm/ajustes', 'Minha conta': '/crm/conta', 'Celular e avisos': '/crm/celular', 'Menu': '/crm/menu', 'Configurações': '/crm/configuracoes', 'Página inicial': '/crm/site', 'Ficha do dia': '/crm/agenda', 'Aniversários em lote': '/crm', 'Brincômetro': '/crm/brincometro'
+  'Nova página': '/crm/paginas', 'Links': '/crm/links', 'Link': '/crm/links', 'Novo link': '/crm/links', 'Menu': '/crm/menu', 'Página inicial': '/crm/site', 'Ficha do dia': '/crm/ficha', 'Aniversários em lote': '/crm', 'Brincômetro': '/crm/brincometro', 'Busca': '/crm/busca',
+  ...Object.fromEntries(Object.keys(settingsOf).map(key => [key, '/crm/configuracoes']))
 };
-/** Cor de cada área do CRM (cores da marca): aparece no título, no menu e nos destaques da tela. */
-const moduleTone: Record<string, string> = {
-  '/crm': 'navy', '/crm/funil': 'pink', '/crm/agenda': 'orange', '/crm/clientes': 'purple', '/crm/financeiro': 'green', '/crm/relatorios': 'sky',
-  '/crm/paginas': 'pink', '/crm/links': 'sky', '/crm/equipe': 'purple', '/crm/ajustes': 'orange', '/crm/celular': 'green', '/crm/conta': 'navy', '/crm/menu': 'navy', '/crm/configuracoes': 'sky', '/crm/site': 'orange', '/crm/brincometro': 'green'
-};
-const tabItems: NavItem[] = [['/crm', 'Painel', 'home', false], ['/crm/funil', 'Funil', 'kanban', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/brincometro', 'Brincômetro', 'timer', false], ['/crm/clientes', 'Clientes', 'heart', false], ['/crm/menu', 'Menu', 'menu', false]];
+const tabItems: NavItem[] = [['/crm', 'Painel', 'home', false], ['/crm/funil', 'Funil', 'kanban', false], ['/crm/agenda', 'Agenda', 'calendar', false], ['/crm/clientes', 'Clientes', 'users', false], ['/crm/menu', 'Mais', 'menu', false]];
 const navLink = ([href, label, name]: NavItem, cls: string, active: string) =>
-  `<a class="${cls} ic-${name} tone-${moduleTone[href] || 'navy'}" href="${href}"${href === active ? ' aria-current="page"' : ''}>${icon(name)}<span>${label}</span></a>`;
+  `<a class="${cls}" href="${href}"${href === active ? ' aria-current="page"' : ''}>${icon(name)}<span>${label}</span></a>`;
 const visibleGroups = (user: User) => navGroups.map(([group, items]) => [group, items.filter(item => !item[3] || user.role === 'admin')] as const).filter(([, items]) => items.length);
+const visibleSettings = (user: User) => settingsTabs.filter(item => !item[3] || user.role === 'admin');
+/** Atalhos de criação (botão "Novo" no topo). */
+const quickCreate = (user: User) => [
+  ['/crm/agenda/novo', 'Evento', 'calendar'], ['/crm/clientes/novo', 'Cliente', 'users'], ['/crm/financeiro#lancar', 'Lançamento', 'wallet'], ['/crm/brincometro', 'Criança no brincômetro', 'timer'],
+  ...(user.role === 'admin' ? [['/crm/links/novo', 'Link com QR Code', 'qr'], ['/crm/paginas/nova', 'Página de captura', 'layout']] : [])
+];
+const userMenu = (user: User, cls = '') => `<details class="user-menu ${cls}"><summary aria-label="Menu da conta"><span class="avatar" aria-hidden="true">${h(initials(user.name))}</span><span class="user-menu-name">${h(user.name)}<small>${user.role === 'admin' ? 'Administrador' : 'Atendente'}</small></span>${icon('chevron')}</summary>
+  <div class="popover menu-list"><p class="menu-title">${h(user.name)}</p><a href="/crm/conta">${icon('lock')} Minha conta</a><a href="/crm/celular">${icon('phone')} Celular e avisos</a>${user.role === 'admin' ? `<a href="/crm/configuracoes/marca">${icon('gear')} Configurações</a>` : ''}
+  <form method="post" action="/crm/sair"><button class="menu-button" type="submit">${icon('logout')} Sair</button></form></div></details>`;
 
-/** Tela de menu do celular: tudo que não cabe na barra inferior. */
+/** Tela "Mais" do celular: tudo que não cabe na barra inferior. */
 export function menu(user: User) {
-  return layout('Menu', `<header class="page-head"><h1>Menu</h1></header>${visibleGroups(user).map(([group, items]) => `<section class="card flush menu-group"><h2>${group}</h2>${items.map(item => navLink(item, 'menu-link', '')).join('')}</section>`).join('')}
+  const tile = ([href, label, name]: NavItem) => `<a class="menu-tile" href="${href}">${icon(name)}<span>${label}</span></a>`;
+  return layout('Menu', `<header class="page-head"><div class="page-head-row"><div class="page-title"><div><h1>Mais</h1><p class="muted">${h(brand.name)}</p></div></div></div></header>
+  <form class="search-field menu-search" method="get" action="/crm/busca" role="search">${icon('search')}<input type="search" name="q" placeholder="Buscar cliente, telefone ou evento" aria-label="Buscar"></form>
+  ${visibleGroups(user).map(([group, items]) => `<section class="menu-group"><h2>${group}</h2><div class="menu-tiles">${items.map(tile).join('')}</div></section>`).join('')}
+  <section class="menu-group"><h2>Configurações</h2><div class="menu-list-card">${visibleSettings(user).map(item => navLink(item, 'menu-link', '')).join('')}</div></section>
   <form method="post" action="/crm/sair"><button class="button button-ghost button-block">${icon('logout')} Sair</button></form>`, user);
 }
 const appHead = `<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-  <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Anima CRM"><meta name="apple-mobile-web-app-status-bar-style" content="default">`;
+  <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="${h(brand.short)}"><meta name="apple-mobile-web-app-status-bar-style" content="default">`;
 
 /** Muda a cada deploy, para o navegador baixar o CSS novo em vez de usar o guardado. */
 const assetVersion = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || String(Date.now())).slice(0, 12);
@@ -149,27 +171,33 @@ const clip = (name: string, label: string, cls = '') =>
 export function layout(title: string, body: string, user?: User, page: 'home' | 'public' | 'crm' | 'auth' = user ? 'crm' : 'public', quoteLink = '/orcamento', theme = 'pink') {
   const image = config.publicUrl ? new URL(brand.shareImage, config.publicUrl).href : brand.shareImage;
   const app = page === 'crm' || page === 'auth';
-  const head = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${h(title)} | ${app ? 'Anima CRM' : 'Anima Kids Festa'}</title>
+  const head = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${h(title)} | ${h(app ? brand.short : brand.name)}</title>
   <meta name="theme-color" content="${app ? '#FFFFFF' : '#EC035B'}">${app ? '' : '<link rel="preload" href="/fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>'}<link rel="preload" href="/fonts/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
   ${page === 'home' ? `<meta name="description" content="${h(brand.description)}"><meta property="og:title" content="${h(brand.title)}"><meta property="og:description" content="${h(brand.description)}"><meta property="og:image" content="${h(image)}"><meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">` : ''}
-  ${app ? appHead : analytics}<link rel="icon" href="${h(brand.logo)}"><link rel="stylesheet" href="/styles.css?v=${assetVersion}"></head>`;
+  ${app ? appHead : analytics}<link rel="icon" href="${h(brand.logo)}"><link rel="stylesheet" href="/styles.css?v=${assetVersion}">${app ? `<link rel="stylesheet" href="/tema.css?v=${themeVersion()}">` : ''}</head>`;
   if (page === 'auth') {
-    return `${head}<body class="crm auth"><main id="conteudo" class="auth-main"><div class="auth-brand"><img src="${h(brand.logo)}" alt="" width="56" height="56"><div><strong>Anima Kids Festa</strong><span>Gestão comercial</span></div></div>${body}
+    return `${head}<body class="crm auth"><main id="conteudo" class="auth-main"><div class="auth-brand"><img src="${h(brand.logo)}" alt="" width="56" height="56"><div><strong>${h(brand.name)}</strong><span>${h(brand.tagline || 'Gestão de eventos')}</span></div></div>${body}
     <p class="auth-foot"><a href="/">Ir para o site</a></p></main></body></html>`;
   }
   if (user) {
     const active = sectionOf[title] || '';
     const item = navGroups.flatMap(([, items]) => items).find(([href]) => href === active);
     body = body.replace('<!--mod-->', item ? `<span class="mod-tile" aria-hidden="true">${icon(item[2])}</span>` : '');
-    return `${head}<body class="crm mod-${moduleTone[active] || 'navy'}"><a href="#conteudo" class="skip">Ir para o conteúdo</a>
-    <aside class="sidebar" aria-label="Menu do CRM"><a class="side-brand" href="/crm"><img src="${h(brand.logo)}" alt="" width="40" height="40"><span><strong>Anima Kids</strong><small>Gestão comercial</small></span></a>
-      <nav class="side-nav">${visibleGroups(user).map(([group, items]) => `<p class="side-label">${group}</p>${items.map(item => navLink(item, 'side-link', active)).join('')}`).join('')}</nav>
-      <div class="side-user"><span class="avatar" aria-hidden="true">${h(initials(user.name))}</span><span class="side-user-name">${h(user.name)}<small>${user.role === 'admin' ? 'Administrador' : 'Atendente'}</small></span>
-      <form method="post" action="/crm/sair"><button class="icon-button" title="Sair" aria-label="Sair">${icon('logout')}</button></form></div></aside>
-    <header class="topbar"><a class="side-brand" href="/crm"><img src="${h(brand.logo)}" alt="" width="32" height="32"><span><strong>Anima Kids</strong></span></a>
-      <div class="topbar-actions"><form method="post" action="/crm/sair"><button class="icon-button" title="Sair" aria-label="Sair">${icon('logout')}</button></form></div></header>
+    // Configurações: abas no topo de cada tela da área.
+    const setting = settingsOf[title];
+    if (setting) body = `<nav class="settings-tabs" aria-label="Configurações">${visibleSettings(user).map(tab => navLink(tab, 'settings-tab', setting)).join('')}</nav>` + body;
+    const logo = `<img src="${h(brand.logo)}" alt="" width="36" height="36">`;
+    const search = (cls: string) => `<form class="global-search ${cls}" method="get" action="/crm/busca" role="search">${icon('search')}<input type="search" name="q" placeholder="Buscar cliente, telefone ou evento" aria-label="Buscar no CRM" data-global-search><kbd>/</kbd></form>`;
+    const create = `<details class="quick-create"><summary class="button button-primary">${icon('plus')} <span>Novo</span></summary><div class="popover menu-list"><p class="menu-title">Criar</p>${quickCreate(user).map(([href, label, name]) => `<a href="${href}">${icon(name)} ${label}</a>`).join('')}</div></details>`;
+    return `${head}<body class="crm app-shell"><a href="#conteudo" class="skip">Ir para o conteúdo</a>
+    <aside class="sidebar" aria-label="Menu do CRM"><a class="side-brand" href="/crm">${logo}<span><strong>${h(brand.short)}</strong><small>${h(brand.tagline || 'Gestão de eventos')}</small></span></a>
+      <nav class="side-nav">${visibleGroups(user).map(([group, items]) => `<p class="side-label">${group}</p>${items.map(entry => navLink(entry, 'side-link', active)).join('')}`).join('')}</nav>
+      <div class="side-foot">${user.role === 'admin' ? navLink(['/crm/configuracoes/marca', 'Configurações', 'gear', true], 'side-link', active === '/crm/configuracoes' ? '/crm/configuracoes/marca' : '') : ''}${userMenu(user, 'side-user')}</div></aside>
+    <header class="topbar"><a class="side-brand" href="/crm">${logo}<span><strong>${h(brand.short)}</strong></span></a>
+      <div class="topbar-actions"><a class="icon-button" href="/crm/busca" aria-label="Buscar">${icon('search')}</a>${create}</div></header>
+    <div class="appbar">${search('')}<div class="appbar-actions">${create}</div></div>
     <main id="conteudo" class="crm-main">${body}${user.role === 'admin' ? deleteDialog : ''}</main>
-    <nav class="tabbar" aria-label="Menu do CRM">${tabItems.map(item => navLink(item, 'tab', active)).join('')}</nav><script src="/crm.js?v=${assetVersion}" defer></script></body></html>`;
+    <nav class="tabbar" aria-label="Menu do CRM">${tabItems.map(entry => navLink(entry, 'tab', active === '/crm/configuracoes' || !tabItems.some(([href]) => href === active) ? (active ? '/crm/menu' : '') : active)).join('')}</nav><script src="/crm.js?v=${assetVersion}" defer></script></body></html>`;
   }
   const nav = page === 'home'
     ? '<nav aria-label="Navegação principal"><a href="#carretinha">A carretinha</a><a href="#como-funciona">Como reservar</a><a href="#duvidas">Dúvidas</a></nav>'
@@ -548,7 +576,7 @@ export async function dashboard(user: User, params: URLSearchParams, rows: Lead[
       <label>Canal<input name="origin" maxlength="250" placeholder="instagram, panfleto…" value="${h(value('origin'))}"></label>
       <div class="pair"><label>Entrada de<input name="from" type="date" value="${h(value('from'))}"></label><label>até<input name="to" type="date" value="${h(value('to'))}"></label></div>
       <button class="button button-primary">Aplicar filtros</button></div></details>
-    <button class="button button-primary">Buscar</button></form>
+    <button class="sr-only" tabindex="-1">Buscar</button></form>
     ${active.length ? `<div class="active-filters" aria-label="Filtros ativos">${active.map(key => `<a class="filter-chip" href="${h(without(key))}" aria-label="Tirar filtro ${h(labels[key](value(key)))}">${h(labels[key](value(key)))} ${icon('x')}</a>`).join('')}<a class="link-quiet" href="/crm/funil${list ? '?view=lista' : ''}">Limpar tudo</a></div>` : ''}`;
   return layout(list ? 'Lista' : 'Funil', `${pageHead('Funil de vendas', `${rows.length} ${rows.length === 1 ? 'oportunidade' : 'oportunidades'}${active.length ? ' com os filtros' : ''}`, `${list && user.role === 'admin' ? `<a class="button button-ghost desk-only" href="/crm/exportar.csv?${h(base)}" download>${icon('download')} Exportar</a>` : ''}<div class="segmented" aria-label="Visualização"><a href="/crm/funil${base ? '?' + h(base) : ''}"${list ? '' : ' aria-current="page"'}>${icon('kanban')} Quadro</a><a href="/crm/funil?${h(base)}${base ? '&amp;' : ''}view=lista"${list ? ' aria-current="page"' : ''}>${icon('list')} Lista</a></div>`)}
   <div class="workbar">${filterbar}${chips ? `<div class="focus-chips" aria-label="Precisa de atenção">${chips}</div>` : ''}</div>
@@ -1261,6 +1289,19 @@ export function settingsPage(user: User, values: Record<string, string>, saved =
 
 /** Configurações: mensagens prontas, metas, retorno automático, Pix, pós-festa, indicação e dados da empresa. */
 export type PlayView = { day: string; sessions: Row[]; events: Row[]; packages: { minutes: number; cents: number }[]; pending: Row[]; values?: Record<string, string>; error?: FieldIssue; message?: string };
+/** Resultado da busca geral. */
+export function searchPage(user: User, q: string, clients: Row[], leads: Row[]) {
+  const none = q.length >= 2 && !clients.length && !leads.length;
+  return layout('Busca', `${pageHead('Buscar', q ? `Resultados para “${h(q)}”` : 'Encontre clientes, pedidos e eventos pelo nome, telefone ou endereço.')}
+  <form class="search-field search-big" method="get" action="/crm/busca" role="search">${icon('search')}<input type="search" name="q" value="${h(q)}" placeholder="Nome, telefone ou endereço" aria-label="Buscar" autofocus></form>
+  ${none ? `<p class="empty-state card">Nada encontrado para “${h(q)}”. <a href="/crm/clientes/novo">Cadastrar cliente</a></p>` : ''}
+  ${q.length === 1 ? '<p class="muted">Digite pelo menos 2 letras.</p>' : ''}
+  <div class="search-results">
+  ${clients.length ? `<section class="panel"><header class="panel-head"><h2>${icon('users')} Clientes <span class="count">${clients.length}</span></h2></header><ul class="item-list">${clients.map(row => `<li><a class="item-row" href="/crm/clientes/${row.id}"><span class="avatar" aria-hidden="true">${h(initials(row.name))}</span><span class="item-main"><strong>${h(row.name)}</strong><small>${h(phoneLabel(row.phone))} · ${h(row.leads)} ${Number(row.leads) === 1 ? 'pedido' : 'pedidos'}</small></span></a></li>`).join('')}</ul></section>` : ''}
+  ${leads.length ? `<section class="panel"><header class="panel-head"><h2>${icon('kanban')} Oportunidades e eventos <span class="count">${leads.length}</span></h2></header><ul class="item-list">${leads.map(row => `<li><a class="item-row" href="/crm/oportunidades/${row.id}"><span class="avatar" aria-hidden="true">${h(initials(row.contact_name))}</span><span class="item-main"><strong>${h(row.contact_name)}</strong><small>${h(row.event_type || 'Evento')} · ${date(row.event_date)}${row.city ? ' · ' + h(row.city) : ''}</small></span>${stageBadge(row.stage)}</a></li>`).join('')}</ul></section>` : ''}
+  </div>`, user);
+}
+
 /** Brincômetro: cronômetro por criança no celular da equipe, com aviso quando o tempo acaba. */
 export function playPage(user: User, view: PlayView) {
   const { day, sessions, events, packages, pending } = view;
@@ -1352,11 +1393,49 @@ export function sitePage(user: User, values: Record<string, string>, photos: Row
   ${gallery}`, user);
 }
 
+/** Empresa e marca: o que muda quando outra empresa usa o sistema (nome, logo, cores, cidade, contatos e dados fiscais). */
+export function brandPage(user: User, values: Record<string, string>, params: URLSearchParams, error = '') {
+  const field = (key: keyof Settings, label: string, hint = '', extra = '') => `<label>${label}${hint ? ` <span class="optional">${hint}</span>` : ''}<input name="${key}" value="${h(values[key])}"${extra}></label>`;
+  const block = (id: string, iconName: string, title: string, hint: string, body: string) => `<section class="panel" id="${id}"><header class="panel-head"><span><h2>${icon(iconName)} ${title}</h2><small class="muted">${hint}</small></span></header><div class="panel-body fields">${body}</div></section>`;
+  const color = (key: 'brand_color' | 'brand_ink', label: string, hint: string) => `<label class="color-field">${label} <span class="optional">${hint}</span><span class="color-input"><input type="color" name="${key}" value="${h(values[key])}" data-brand-color="${key === 'brand_color' ? '--brand' : '--b-ink'}"><code>${h(String(values[key]).toUpperCase())}</code></span></label>`;
+  const notice = params.get('salvo') ? 'Marca salva. O sistema inteiro já usa os novos dados.' : params.get('logo') ? 'Logo atualizado.' : params.get('semlogo') ? 'Logo removido. Voltou o logo padrão.' : '';
+  const whats = String(values.business_whatsapp || '').replace(/^55/, '');
+  return layout('Empresa e marca', `${pageHead('Empresa e marca', 'Nome, logo, cores e contatos que aparecem no sistema, nas mensagens e nos PDFs.')}
+  ${notice ? `<p class="notice" role="status">${notice}</p>` : ''}${alert(error)}
+  <div class="brand-grid"><div class="stack">
+  <form class="stack editor-form" method="post" action="/crm/configuracoes/marca" data-dirty-watch>
+    ${block('identidade', 'star', 'Identidade', 'Como a empresa aparece no menu, no login e nos documentos.', `
+      <div class="field-pair">${field('company_name', 'Nome da empresa', '(completo)', ' maxlength="120" required')}${field('brand_short', 'Nome curto', '(menu e celular)', ' maxlength="24"')}</div>
+      ${field('brand_tagline', 'Frase da marca', '(aparece embaixo do nome)', ' maxlength="60"')}`)}
+    ${block('cores', 'layout', 'Cores', 'A cor de destaque vai nos botões e seleções. A cor principal vai no menu lateral.', `
+      <div class="field-pair">${color('brand_color', 'Cor de destaque', '(botões)')}${color('brand_ink', 'Cor principal', '(menu)')}</div>`)}
+    ${block('atendimento', 'chat', 'Atendimento', 'Usados no site, nas mensagens e nos PDFs.', `
+      <div class="field-trio">${field('service_area', 'Cidade atendida', '', ' maxlength="60" placeholder="Rolim de Moura (RO)"')}<label>WhatsApp da empresa<input name="business_whatsapp" inputmode="tel" maxlength="20" value="${h(whats)}" placeholder="(69) 99999-0000"></label>${field('instagram_handle', 'Instagram', '(só o nome do perfil)', ' maxlength="40"')}</div>`)}
+    ${block('fiscal', 'layout', 'Dados para contrato e recibo', '', `
+      <div class="field-pair">${field('company_doc', 'CNPJ ou CPF', '', ' maxlength="20"')}${field('company_address', 'Endereço', '', ' maxlength="200"')}</div>`)}
+    <div class="save-bar"><span class="save-state" data-save-state>Tudo salvo</span><button class="button button-primary">Salvar marca</button></div>
+  </form></div>
+  <aside class="stack brand-aside">
+    <section class="panel"><header class="panel-head"><h2>${icon('star')} Logo</h2></header><div class="panel-body">
+      <div class="logo-preview"><img src="${h(brand.logo)}" alt="Logo atual" width="96" height="96"></div>
+      <form class="fields" method="post" action="/crm/configuracoes/marca/logo" data-photo-upload data-max="512" data-type="image/png">
+        <label>Novo logo <span class="optional">(quadrado, PNG ou JPG)</span><input type="file" accept="image/jpeg,image/png,image/webp" data-photo-file required></label>
+        <input type="hidden" name="photo" data-photo-data><p class="muted small-note" data-photo-status></p>
+        <button class="button button-ghost">${icon('download')} Enviar logo</button></form>
+      ${brand.customLogo ? `<form method="post" action="/crm/configuracoes/marca/logo/remover"><button class="button button-ghost small">Voltar ao logo padrão</button></form>` : ''}
+    </div></section>
+    <section class="panel brand-preview" aria-label="Prévia"><header class="panel-head"><h2>${icon('layout')} Prévia</h2></header><div class="panel-body">
+      <div class="mini-shell"><div class="mini-side"><span class="mini-logo"></span><span class="mini-line is-on"></span><span class="mini-line"></span><span class="mini-line"></span></div>
+      <div class="mini-main"><span class="mini-title"></span><span class="mini-card"></span><span class="mini-button">Novo</span></div></div>
+      <p class="muted small-note">A prévia muda enquanto você escolhe as cores. Salve para aplicar em todo o sistema.</p></div></section>
+  </aside></div>`, user);
+}
+
 export function configPage(user: User, values: Record<string, string>, saved = false, error = '') {
   const field = (key: keyof Settings, label: string, hint = '', extra = '') => `<label>${label}${hint ? ` <span class="optional">${hint}</span>` : ''}<input name="${key}" value="${h(values[key])}"${extra}></label>`;
   const area = (key: keyof Settings, label: string) => `<label>${label}<textarea name="${key}" rows="3" maxlength="2000">${h(values[key])}</textarea></label>`;
   const block = (id: string, iconName: string, title: string, hint: string, body: string) => `<section class="panel" id="${id}"><header class="panel-head"><span><h2>${icon(iconName)} ${title}</h2><small class="muted">${hint}</small></span></header><div class="panel-body fields">${body}</div></section>`;
-  return layout('Configurações', `${pageHead('Configurações', 'Mensagens prontas, metas, Pix do sinal, pós-festa, indicação, contrato e checklist da equipe.')}
+  return layout('Configurações', `${pageHead('Mensagens, metas e Pix', 'Mensagens prontas, metas, Pix do sinal, pós-festa, indicação, contrato, checklist da equipe e brincômetro.')}
   ${saved ? '<p class="notice" role="status">Configurações salvas.</p>' : ''}${alert(error)}
   <form class="stack editor-form" method="post" action="/crm/configuracoes" data-dirty-watch>
     ${block('mensagens', 'chat', 'Mensagens prontas do WhatsApp', 'Use {cliente}, {data}, {valor}, {sinal}, {atendente}, {link}, {pix}, {avaliacao}, {indicacao} e {premio}.', `
@@ -1370,9 +1449,7 @@ export function configPage(user: User, values: Record<string, string>, saved = f
     ${block('posfesta', 'heart', 'Pós-festa e indicação', 'No dia seguinte à festa, o Painel lembra de pedir a avaliação.', `
       ${field('google_review_url', 'Link de avaliação do Google', '(começa com https://)', ' maxlength="300" placeholder="https://g.page/r/..."')}
       ${field('referral_reward', 'Prêmio de quem indica', '', ' maxlength="120"')}`)}
-    ${block('empresa', 'layout', 'Dados da empresa e contrato', 'Vão no contrato e no recibo em PDF.', `
-      <div class="field-pair">${field('company_name', 'Nome ou razão social', '', ' maxlength="120"')}${field('company_doc', 'CNPJ ou CPF', '', ' maxlength="20"')}</div>
-      ${field('company_address', 'Endereço', '', ' maxlength="200"')}
+    ${block('empresa', 'layout', 'Contrato', 'Nome, CNPJ e endereço da empresa ficam em Empresa e marca.', `
       <label>Cláusulas do contrato <span class="optional">(uma por linha)</span><textarea name="contract_clauses" rows="6" maxlength="2000">${h(values.contract_clauses)}</textarea></label>`)}
     ${block('brincometro', 'timer', 'Brincômetro', 'Pacotes de tempo da carretinha. Sem preço, só controla o tempo (festa fechada).', `
       <label>Pacotes <span class="optional">(um por linha: minutos | preço. Ex.: 15 | 10,00)</span><textarea name="play_packages" rows="4" maxlength="400">${h(values.play_packages)}</textarea></label>`)}

@@ -335,11 +335,11 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
     status.textContent = 'Preparando a foto…';
     try {
       const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+      const scale = Math.min(1, Number(formEl.dataset.max || 1600) / Math.max(bitmap.width, bitmap.height));
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
       canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      data.value = canvas.toDataURL('image/jpeg', 0.82);
+      data.value = formEl.dataset.type === 'image/png' ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.82);
       ready = true;
       status.textContent = `Foto pronta (${canvas.width} × ${canvas.height}, ${Math.round(data.value.length * 0.75 / 1024)} KB).`;
     } catch {
@@ -401,3 +401,27 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
     location.reload();
   }, 60000);
 })();
+
+// Empresa e marca: a prévia e o sistema mudam de cor enquanto a cor é escolhida.
+document.querySelectorAll('[data-brand-color]').forEach(input => input.addEventListener('input', () => {
+  document.documentElement.style.setProperty(input.dataset.brandColor, input.value);
+  const code = input.parentElement.querySelector('code');
+  if (code) code.textContent = input.value.toUpperCase();
+}));
+
+// Busca: tecla "/" leva para o campo de busca (fora de campos de texto).
+document.addEventListener('keydown', event => {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+  const active = document.activeElement;
+  if (active && (['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) || active.isContentEditable)) return;
+  const field = document.querySelector('[data-global-search]');
+  if (field && field.offsetParent !== null) { event.preventDefault(); field.focus(); }
+});
+
+// Menus suspensos (Novo, conta): fecha ao tocar fora ou com Esc.
+document.addEventListener('click', event => {
+  document.querySelectorAll('details.quick-create[open], details.user-menu[open]').forEach(menu => { if (!menu.contains(event.target)) menu.removeAttribute('open'); });
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') document.querySelectorAll('details.quick-create[open], details.user-menu[open]').forEach(menu => menu.removeAttribute('open'));
+});

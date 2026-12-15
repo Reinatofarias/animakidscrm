@@ -254,3 +254,29 @@ test('ecossistema: brincômetro com tempo, aviso, cobrança e lançamento no Fin
   assert.equal(entries.amount, 2000);
   assert.doesNotMatch(await text('/crm/brincometro', user), /Lançar R\$/);
 });
+
+test('white-label: marca, cores, busca geral e menu novo', { timeout: 30000 }, async t => {
+  const { post, text, signIn, request } = await startApp(t);
+  const admin = await signIn('admin');
+  const seller = await signIn('attendant');
+  assert.match(await text('/crm', admin), /Configurações/);
+  assert.match(await text('/crm', admin), /href="\/tema\.css\?v=/);
+  assert.equal((await post('/crm/configuracoes/marca', { company_name: 'Pula Pula Festas', brand_short: 'Pula Pula', brand_tagline: 'Alegria sobre rodas', brand_color: '#0EA5E9', brand_ink: '#0F172A', service_area: 'Cacoal (RO)', business_whatsapp: '(69) 98888-7777', instagram_handle: '@pulapula' }, admin)).status, 303);
+  const painel = await text('/crm', admin);
+  assert.match(painel, /<strong>Pula Pula<\/strong><small>Alegria sobre rodas<\/small>/);
+  assert.match(await text('/tema.css'), /--brand:#0EA5E9;[\s\S]*--b-ink:#0F172A/);
+  assert.match(await text('/crm/configuracoes/marca', admin), /value="69988887777"/);
+  assert.equal((await post('/crm/configuracoes/marca', { company_name: 'X', brand_color: 'azul', brand_ink: '#000000' }, admin)).status, 422);
+  assert.equal((await request('/crm/configuracoes/marca', { headers: { cookie: seller } })).status, 403);
+  // Atendente não vê as abas de administrador.
+  const account = await text('/crm/conta', seller);
+  assert.match(account, /class="settings-tabs"/);
+  assert.doesNotMatch(account, /Empresa e marca/);
+  // Busca geral.
+  assert.equal((await post('/crm/agenda/novo', { name: 'Igor Matos', phone: '69999990000', event_date: plusDays(15), status: 'proposal', back: '/crm/agenda' }, admin)).status, 303);
+  const found = await text('/crm/busca?q=igor', seller);
+  assert.match(found, /Igor Matos/);
+  assert.match(await text('/crm/busca?q=99990000', seller), /Igor Matos/);
+  assert.match(await text('/crm/busca?q=zzzz', seller), /Nada encontrado/);
+  assert.match(await text('/crm/menu', seller), /menu-tile/);
+});

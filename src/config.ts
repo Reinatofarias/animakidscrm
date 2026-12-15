@@ -11,8 +11,19 @@ function asset(value = '') {
   return /^\/media\/[\w.-]+$/.test(value) ? value : '';
 }
 
+/**
+ * Marca da empresa. Os valores abaixo são o padrão; cada empresa troca nome, logo, cores, cidade e contatos
+ * em CRM > Configurações > Empresa e marca (src/brand.ts aplica a cada acesso).
+ */
 export const brand = {
   name: 'Anima Kids Festa',
+  short: 'Anima Kids',
+  tagline: 'A diversão vai até você!',
+  color: '#EC035B',
+  ink: '#152169',
+  instagramHandle: 'animakidsfestarm',
+  defaultLogo: asset(env.BRAND_LOGO || emblemSmall),
+  customLogo: null as null | { mime: string; data: Buffer; id: string },
   title: 'Leve a carretinha da Anima Kids Festa para a sua festa',
   description: 'Conte quando será o evento para consultar a disponibilidade e solicitar um orçamento.',
   cta: 'Consultar disponibilidade e orçamento',

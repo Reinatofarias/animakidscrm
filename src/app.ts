@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import QRCode from 'qrcode';
 import { brand, config } from './config.ts';
+import { applyBrand, themeCss } from './brand.ts';
 import { db, fold } from './db.ts';
 import { allowLogin, authenticate, checkPassword, clearLogin, createReset, currentUser, endSession, hashPassword, newSession, resetUser, setPassword, validAccount, validPassword } from './auth.ts';
 import type { User } from './auth.ts';
@@ -14,7 +15,7 @@ import type { PlayView } from './views.ts';
 import { devicesOf, pushEnabled, sendPush, subscribe, unsubscribe, vapidPublicKey } from './push.ts';
 import { getOverview } from './overview.ts';
 import { acceptProposal, busyDates, depositOf, depositPix, leadByToken } from './proposal.ts';
-import { account, agenda, overview, configPage, daySheetPage, playPage, sitePage, birthdayQueuePage, birthdayUrl, leadMessages, proposalPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
+import { account, agenda, overview, configPage, brandPage, searchPage, daySheetPage, playPage, sitePage, birthdayQueuePage, birthdayUrl, leadMessages, proposalPage, alert, clientPage, clientsPage, dashboard, detail, eventForm, financePage, newClientPage, forgot, landing, layout, linkEditor, linksPage, login, menu, pageEditor, phonePage, pages, privacy, quote, quoteStart, reports, moneyAxis, sourceName, resetPassword, settingsPage, setup, team, thanks, unavailable } from './views.ts';
 import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
 import { closingPdf, contractPdf, imageTermPdf, proposalPdf, receiptPdf, reportPdf } from './pdf.ts';
@@ -251,14 +252,25 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       throw error;
     }
   }
+  // Marca da empresa (white-label): nome, logo, cores, cidade e contatos das Configurações.
+  await applyBrand();
+  if (method === 'GET' && path === '/tema.css') {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8' }).end(themeCss());
+  }
+  if (method === 'GET' && path === '/marca/logo') {
+    if (!brand.customLogo) return redirect(res, brand.defaultLogo, 302);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.writeHead(200, { 'Content-Type': brand.customLogo.mime }).end(brand.customLogo.data);
+  }
   if (method === 'GET' && path === '/') {
-    const [site, photos] = await Promise.all([getSettings(), db.all('SELECT id, caption FROM site_photos ORDER BY position, id LIMIT 24')]);
+    const [site, photos] = await Promise.all([getSettings(), db.all("SELECT id, caption FROM site_photos WHERE kind='gallery' ORDER BY position, id LIMIT 24")]);
     return html(res, landing(url.searchParams, site, photos));
   }
   // Fotos da galeria do site (guardadas no banco). O número muda a cada foto nova, então pode ficar em cache.
   const photo = path.match(/^\/fotos\/([1-9][0-9]{0,14})$/);
   if (photo && method === 'GET') {
-    const row = await db.get('SELECT mime, data FROM site_photos WHERE id=?', Number(photo[1]));
+    const row = await db.get("SELECT mime, data FROM site_photos WHERE id=? AND kind='gallery'", Number(photo[1]));
     if (!row) throw httpError(404, 'Foto não encontrada.');
     res.setHeader('Cache-Control', 'public, max-age=86400');
     return res.writeHead(200, { 'Content-Type': String(row.mime) }).end(row.data as Buffer);
@@ -488,6 +500,34 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       res.setHeader('Content-Disposition', `attachment; filename="leads-anima-kids-${stamp}.csv"`);
       return res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8' }).end(toCsv(rows));
     }
+    if (path === '/crm/configuracoes/marca' || path.startsWith('/crm/configuracoes/marca/')) {
+      if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem acessar esta área.');
+      if (method === 'GET' && path === '/crm/configuracoes/marca') return html(res, brandPage(user, await getSettings(), url.searchParams));
+      if (method === 'POST' && path === '/crm/configuracoes/marca') {
+        const fields = await form(req);
+        const allowed = ['company_name', 'brand_short', 'brand_tagline', 'brand_color', 'brand_ink', 'service_area', 'business_whatsapp', 'instagram_handle', 'company_doc', 'company_address'];
+        const picked = Object.fromEntries(Object.entries(fields).filter(([key]) => allowed.includes(key)));
+        if (!String(picked.company_name || '').trim()) return html(res, brandPage(user, { ...await getSettings(), ...fields }, url.searchParams, 'Informe o nome da empresa.'), 422);
+        const problem = await saveSettings(picked);
+        if (problem) return html(res, brandPage(user, { ...await getSettings(), ...fields }, url.searchParams, problem), 422);
+        return redirect(res, '/crm/configuracoes/marca?salvo=1');
+      }
+      if (method === 'POST' && path === '/crm/configuracoes/marca/logo') {
+        const fields = await form(req, 2_000_000);
+        const match = String(fields.photo || '').match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+        const bytes = match ? Buffer.from(match[2], 'base64') : Buffer.alloc(0);
+        if (!match || bytes.length < 60 || bytes.length > 1_000_000) return html(res, brandPage(user, await getSettings(), url.searchParams, 'Escolha uma imagem em PNG, JPG ou WebP.'), 422);
+        const row = await db.get("INSERT INTO site_photos (caption, mime, data, kind, created_by) VALUES ('Logo', ?, ?, 'logo', ?) RETURNING id", match[1], bytes, user.id);
+        await db.run("DELETE FROM site_photos WHERE kind='logo' AND id<>?", row!.id);
+        await saveSettings({ brand_logo_id: String(row!.id) });
+        return redirect(res, '/crm/configuracoes/marca?logo=1');
+      }
+      if (method === 'POST' && path === '/crm/configuracoes/marca/logo/remover') {
+        await db.run("DELETE FROM site_photos WHERE kind='logo'");
+        await saveSettings({ brand_logo_id: '' });
+        return redirect(res, '/crm/configuracoes/marca?semlogo=1');
+      }
+    }
     if (path === '/crm/configuracoes') {
       if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem acessar esta área.');
       if (method === 'GET') return html(res, configPage(user, await getSettings(), url.searchParams.get('salvo') === '1'));
@@ -581,6 +621,20 @@ async function route(req: IncomingMessage, res: ServerResponse) {
         await changeSession(Number(change[1]), change[2] as 'encerrar' | 'mais', fields, settings);
         return redirect(res, '/crm/brincometro');
       }
+    }
+    // Busca geral: clientes, oportunidades e crianças, por nome ou telefone.
+    if (method === 'GET' && path === '/crm/busca') {
+      const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
+      const digits = q.replace(/\D/g, '');
+      const term = '%' + q + '%';
+      const [clients, leads] = q.length < 2 ? [[], []] : await Promise.all([
+        db.all(`SELECT c.id, c.name, c.phone, (SELECT count(*) FROM opportunities o WHERE o.contact_id=c.id) AS leads FROM contacts c
+          WHERE ${fold('c.name')} LIKE ${fold('?')} OR (? <> '' AND c.phone LIKE ?) OR EXISTS (SELECT 1 FROM birthdays b WHERE b.contact_id=c.id AND ${fold('b.name')} LIKE ${fold('?')})
+          ORDER BY c.name LIMIT 12`, term, digits, '%' + digits + '%', term),
+        db.all(selectLead + ` WHERE ${fold('o.contact_name')} LIKE ${fold('?')} OR (? <> '' AND c.phone LIKE ?) OR ${fold("coalesce(o.city,'')")} LIKE ${fold('?')}
+          ORDER BY o.created_at DESC LIMIT 12`, term, digits, '%' + digits + '%', term)
+      ]);
+      return html(res, searchPage(user, q, clients, leads));
     }
     if (method === 'GET' && path === '/crm/ficha') {
       const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
@@ -845,7 +899,7 @@ async function admin(req: IncomingMessage, res: ServerResponse, url: URL, user: 
   const saved = url.searchParams.get('salvo') === '1';
   if (method === 'GET' && path === '/crm/paginas') return html(res, deletedNotice(pages(user, await listForms(), origin), url));
   // Página inicial do site: textos, depoimentos, perguntas e galeria de fotos.
-  const sitePhotos = () => db.all('SELECT id, caption, position, created_at FROM site_photos ORDER BY position, id');
+  const sitePhotos = () => db.all("SELECT id, caption, position, created_at FROM site_photos WHERE kind='gallery' ORDER BY position, id");
   if (path === '/crm/site') {
     if (method === 'GET') return html(res, sitePage(user, await getSettings(), await sitePhotos(), url.searchParams));
     if (method === 'POST') {
@@ -861,14 +915,14 @@ async function admin(req: IncomingMessage, res: ServerResponse, url: URL, user: 
     const bytes = match ? Buffer.from(match[2], 'base64') : Buffer.alloc(0);
     if (!match || bytes.length < 100 || bytes.length > 2_500_000) return html(res, sitePage(user, await getSettings(), await sitePhotos(), url.searchParams, 'Escolha uma foto em JPG, PNG ou WebP.'), 422);
     if (fields.consent !== '1') return html(res, sitePage(user, await getSettings(), await sitePhotos(), url.searchParams, 'Confirme que há autorização de imagem das pessoas na foto.'), 422);
-    await db.run('INSERT INTO site_photos (caption, mime, data, position, created_by) VALUES (?, ?, ?, (SELECT coalesce(max(position), 0) + 1 FROM site_photos), ?)', caption, match[1], bytes, user.id);
+    await db.run("INSERT INTO site_photos (caption, mime, data, position, created_by) VALUES (?, ?, ?, (SELECT coalesce(max(position), 0) + 1 FROM site_photos WHERE kind='gallery'), ?)", caption, match[1], bytes, user.id);
     return redirect(res, '/crm/site?foto=1#galeria');
   }
   const photoAction = path.match(/^\/crm\/site\/fotos\/([1-9][0-9]{0,14})\/(excluir|subir)$/);
   if (photoAction && method === 'POST') {
     const id = Number(photoAction[1]);
-    if (photoAction[2] === 'excluir') await db.run('DELETE FROM site_photos WHERE id=?', id);
-    else await db.run('UPDATE site_photos SET position=(SELECT coalesce(min(position), 0) - 1 FROM site_photos) WHERE id=?', id);
+    if (photoAction[2] === 'excluir') await db.run("DELETE FROM site_photos WHERE id=? AND kind='gallery'", id);
+    else await db.run("UPDATE site_photos SET position=(SELECT coalesce(min(position), 0) - 1 FROM site_photos WHERE kind='gallery') WHERE id=?", id);
     return redirect(res, '/crm/site?' + (photoAction[2] === 'excluir' ? 'apagada=1' : 'ordem=1') + '#galeria');
   }
   if (method === 'GET' && path === '/crm/links') return html(res, deletedNotice(await linksPage(user, origin), url));

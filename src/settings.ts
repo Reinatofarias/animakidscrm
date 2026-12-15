@@ -27,6 +27,14 @@ export const settingDefaults = {
   google_review_url: '',
   referral_reward: 'R$ 50 de desconto na próxima festa',
   company_name: 'Anima Kids Festa',
+  brand_short: 'Anima Kids',
+  brand_tagline: 'A diversão vai até você!',
+  brand_color: '#EC035B',
+  brand_ink: '#152169',
+  brand_logo_id: '',
+  service_area: 'Rolim de Moura (RO)',
+  business_whatsapp: '5569992374437',
+  instagram_handle: 'animakidsfestarm',
   company_doc: '',
   company_address: 'Rolim de Moura (RO)',
   checklist_items: 'Carretinha revisada e limpa\nExtensão e adaptador de tomada\nTapetes e cones\nKit de limpeza\nPulseiras e cronômetro\nTermo de imagem impresso\nFotos e vídeo da festa',
@@ -53,7 +61,7 @@ export type Settings = typeof settingDefaults;
 export type SettingKey = keyof Settings;
 
 /** Limite de tamanho e validação de cada configuração. */
-const rules: Partial<Record<SettingKey, { max?: number; number?: [number, number]; label: string; url?: boolean }>> = {
+const rules: Partial<Record<SettingKey, { max?: number; number?: [number, number]; label: string; url?: boolean; color?: boolean; phone?: boolean; handle?: boolean }>> = {
   proposal_validity_days: { number: [1, 999], label: 'Validade da proposta' },
   goal_events: { number: [0, 999], label: 'Meta de eventos' },
   goal_revenue: { number: [0, 9_999_999], label: 'Meta de faturamento' },
@@ -64,6 +72,14 @@ const rules: Partial<Record<SettingKey, { max?: number; number?: [number, number
   pix_city: { max: 15, label: 'Cidade no Pix' },
   google_review_url: { max: 300, url: true, label: 'Link de avaliação do Google' },
   home_testimonials: { max: 4000, label: 'Depoimentos' },
+  brand_short: { max: 24, label: 'Nome curto' },
+  brand_tagline: { max: 60, label: 'Frase da marca' },
+  brand_color: { max: 7, color: true, label: 'Cor de destaque' },
+  brand_ink: { max: 7, color: true, label: 'Cor principal' },
+  service_area: { max: 60, label: 'Cidade atendida' },
+  business_whatsapp: { max: 20, phone: true, label: 'WhatsApp da empresa' },
+  instagram_handle: { max: 40, handle: true, label: 'Instagram' },
+  company_name: { max: 120, label: 'Nome da empresa' },
   home_faq: { max: 4000, label: 'Perguntas frequentes' },
   home_badge: { max: 120, label: 'Selo do topo' },
   home_title: { max: 60, label: 'Título' },
@@ -71,7 +87,15 @@ const rules: Partial<Record<SettingKey, { max?: number; number?: [number, number
   home_cta: { max: 60, label: 'Texto do botão' }
 };
 
+// As configurações são lidas em quase toda tela; guardamos por alguns segundos para não ir ao banco toda hora.
+let cached: { at: number; value: Settings } | null = null;
 export async function getSettings(): Promise<Settings> {
+  if (cached && Date.now() - cached.at < 5_000) return cached.value;
+  const value = await loadSettings();
+  cached = { at: Date.now(), value };
+  return value;
+}
+async function loadSettings(): Promise<Settings> {
   const rows = await db.all('SELECT key, value FROM settings');
   // JSONB: o pg já devolve o texto pronto; número antigo (ex.: validade 7) vira texto.
   const stored = Object.fromEntries(rows.map(row => [row.key, row.value == null ? '' : String(row.value)]));
@@ -91,11 +115,22 @@ export async function saveSettings(fields: Record<string, string>) {
       return `Use até ${rule?.max ?? 2000} caracteres em "${rule?.label ?? 'cada texto'}".`;
     }
     if (rule?.url && value && !/^https:\/\/\S+$/i.test(value)) return `Informe em "${rule.label}" um link que comece com https://`;
-    changes.push([key, value]);
+    if (rule?.color && !/^#[0-9a-f]{6}$/i.test(value)) return `Escolha uma cor válida em "${rule.label}".`;
+    let clean = value;
+    if (rule?.phone) {
+      const digits = value.replace(/\D/g, '');
+      clean = digits.length === 10 || digits.length === 11 ? '55' + digits : digits;
+      if (clean && !/^55[1-9]\d{9,10}$/.test(clean)) return `Informe em "${rule.label}" o número com DDD, como (69) 99999-0000.`;
+    }
+    if (rule?.handle) clean = value.replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/\/.*$/, '');
+    if (rule?.handle && clean && !/^[\w.]{1,30}$/.test(clean)) return `Informe em "${rule.label}" só o nome do perfil, como animakidsfestarm.`;
+    changes.push([key, clean]);
   }
+  cached = null;
   for (const [key, value] of changes) {
     await db.run('INSERT INTO settings (key,value,updated_at) VALUES (?,?::jsonb,now()) ON CONFLICT (key) DO UPDATE SET value=excluded.value, updated_at=now()', key, JSON.stringify(value));
   }
+  cached = null;
   return '';
 }
 
