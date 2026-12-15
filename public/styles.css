@@ -1569,3 +1569,6 @@ dialog.modal { scroll-margin-top: 5rem; }
   .app-shell .with-action .stage-badge { display: none; }
   .app-shell .page-head .page-actions { width: 100%; }
 }
+.app-shell .cal-day.today .cal-num { background: var(--brand); color: var(--brand-on); }
+.app-shell.auth { background: var(--c-bg); }
+.app-shell.auth .auth-brand img { border-radius: .75rem; object-fit: contain; background: #fff; }

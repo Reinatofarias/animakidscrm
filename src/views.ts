@@ -176,7 +176,7 @@ export function layout(title: string, body: string, user?: User, page: 'home' | 
   ${page === 'home' ? `<meta name="description" content="${h(brand.description)}"><meta property="og:title" content="${h(brand.title)}"><meta property="og:description" content="${h(brand.description)}"><meta property="og:image" content="${h(image)}"><meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">` : ''}
   ${app ? appHead : analytics}<link rel="icon" href="${h(brand.logo)}"><link rel="stylesheet" href="/styles.css?v=${assetVersion}">${app ? `<link rel="stylesheet" href="/tema.css?v=${themeVersion()}">` : ''}</head>`;
   if (page === 'auth') {
-    return `${head}<body class="crm auth"><main id="conteudo" class="auth-main"><div class="auth-brand"><img src="${h(brand.logo)}" alt="" width="56" height="56"><div><strong>${h(brand.name)}</strong><span>${h(brand.tagline || 'Gestão de eventos')}</span></div></div>${body}
+    return `${head}<body class="crm auth app-shell"><main id="conteudo" class="auth-main"><div class="auth-brand"><img src="${h(brand.logo)}" alt="" width="56" height="56"><div><strong>${h(brand.name)}</strong><span>${h(brand.tagline || 'Gestão de eventos')}</span></div></div>${body}
     <p class="auth-foot"><a href="/">Ir para o site</a></p></main></body></html>`;
   }
   if (user) {
