@@ -28,14 +28,28 @@ const cents = (text: string) => {
 /** Eventos confirmados de hoje, para escolher onde a carretinha está. */
 export const eventsToday = () => db.all(`SELECT id, contact_name, event_type, city FROM opportunities WHERE stage='confirmed' AND event_date=?::date ORDER BY start_time NULLS LAST, id`, today());
 
-export async function startSession(fields: Record<string, string>, user: User, settings: Settings) {
-  const child = (fields.child_name || '').trim();
-  if (child.length < 2 || child.length > 80) throw new FormError('Informe o nome da criança.', 'child_name');
+/** Valores de acréscimo quando não há pacotes nas Configurações. */
+export const defaultExtras = [2, 5, 10, 15, 20];
+/** Botões de "+ tempo": os mesmos minutos dos pacotes das Configurações. */
+export const extrasOf = (settings: Settings) => {
+  const minutes = [...new Set(packagesOf(settings).map(item => item.minutes))].filter(value => value <= 120);
+  return minutes.length ? minutes : defaultExtras;
+};
+
+/** Dados da criança e do responsável. Tudo pode ficar em branco no começo e ser completado com o tempo correndo. */
+function peopleOf(fields: Record<string, string>) {
+  const child = (fields.child_name || '').trim().replace(/\s+/g, ' ');
+  if (child.length === 1 || child.length > 80) throw new FormError('Informe o nome da criança (de 2 a 80 letras), ou deixe em branco para completar depois.', 'child_name');
   const guardian = (fields.guardian_name || '').trim().slice(0, 80);
   const phoneText = (fields.guardian_phone || '').trim();
   const phone = phoneText ? phoneNumber(phoneText) : '';
   if (phoneText && !phone) throw new FormError('Informe o WhatsApp do responsável com DDD, ou deixe em branco.', 'guardian_phone');
   const band = (fields.band || '').trim().slice(0, 20);
+  return { child, guardian, phone, band };
+}
+
+export async function startSession(fields: Record<string, string>, user: User, settings: Settings) {
+  const { child, guardian, phone, band } = peopleOf(fields);
   const packages = packagesOf(settings);
   const chosen = fields.package && fields.package !== 'custom' ? packages[Number(fields.package)] : undefined;
   const minutes = chosen ? chosen.minutes : Number(fields.minutes);
@@ -49,26 +63,56 @@ export async function startSession(fields: Record<string, string>, user: User, s
   return Number(row!.id);
 }
 
-/** Encerra (a criança saiu) ou dá mais tempo (+5 min, ou um pacote a mais quando cobra). */
-export async function changeSession(id: number, action: 'encerrar' | 'mais', fields: Record<string, string>, settings: Settings) {
+/** Completa ou corrige os dados com o cronômetro correndo. Não toca em nenhuma coluna de tempo. */
+export async function updatePeople(id: number, fields: Record<string, string>) {
+  const { child, guardian, phone, band } = peopleOf(fields);
+  const changed = await db.run('UPDATE play_sessions SET child_name=?, guardian_name=?, guardian_phone=?, band=? WHERE id=?', child, guardian, phone, band, id);
+  if (!changed) throw Object.assign(new Error('Sessão não encontrada.'), { status: 404 });
+}
+
+/** Tempo pausado agora, para somar ao retomar ou encerrar. */
+const pausedNow = 'coalesce(now() - paused_at, interval \'0\')';
+
+/**
+ * Encerra (a criança saiu), dá mais tempo (um dos pacotes), pausa ou retoma.
+ * O cronômetro é sempre calculado pelo horário de término (ends_at): pausar guarda quando parou
+ * e retomar empurra o término pelo tempo parado. Cada ação é um UPDATE só, seguro com dois celulares ao mesmo tempo.
+ */
+export async function changeSession(id: number, action: 'encerrar' | 'mais' | 'pausar' | 'retomar', fields: Record<string, string>, settings: Settings) {
   const session = await db.get('SELECT * FROM play_sessions WHERE id=?', id);
   if (!session) throw Object.assign(new Error('Sessão não encontrada.'), { status: 404 });
   if (session.stopped_at) return;
   if (action === 'encerrar') {
-    await db.run('UPDATE play_sessions SET stopped_at=now() WHERE id=? AND stopped_at IS NULL', id);
+    await db.run(`UPDATE play_sessions SET stopped_at=now(), ends_at=ends_at + ${pausedNow},
+      paused_seconds=paused_seconds + round(extract(epoch FROM ${pausedNow}))::int, paused_at=NULL WHERE id=? AND stopped_at IS NULL`, id);
     return;
   }
-  const extra = Math.min(Math.max(Number(fields.extra) || 5, 1), 120);
+  if (action === 'pausar') {
+    await db.run('UPDATE play_sessions SET paused_at=now() WHERE id=? AND stopped_at IS NULL AND paused_at IS NULL', id);
+    return;
+  }
+  if (action === 'retomar') {
+    await db.run(`UPDATE play_sessions SET ends_at=ends_at + ${pausedNow},
+      paused_seconds=paused_seconds + round(extract(epoch FROM ${pausedNow}))::int, paused_at=NULL WHERE id=? AND stopped_at IS NULL AND paused_at IS NOT NULL`, id);
+    return;
+  }
+  const extra = Number(fields.extra);
+  if (!extrasOf(settings).includes(extra)) throw new FormError('Escolha um dos tempos de acréscimo.', 'extra');
   const packages = packagesOf(settings);
   const unit = Number(session.minutes) ? Number(session.price_cents) / Number(session.minutes) : 0;
   const match = packages.find(item => item.minutes === extra);
   const added = Number(session.price_cents) ? (match ? match.cents : Math.round(unit * extra)) : 0;
-  await db.run(`UPDATE play_sessions SET minutes=minutes+?, price_cents=price_cents+?, ends_at=greatest(ends_at, now()) + make_interval(mins => ?) WHERE id=? AND stopped_at IS NULL`, extra, added, extra, id);
+  // Correndo: soma a partir do término (ou de agora, se já passou). Pausado: soma ao tempo que estava faltando quando parou.
+  await db.run(`UPDATE play_sessions SET minutes=least(minutes+?, 600), price_cents=price_cents+?,
+    ends_at=greatest(ends_at, coalesce(paused_at, now())) + make_interval(mins => ?) WHERE id=? AND stopped_at IS NULL`, extra, added, extra, id);
 }
 
 /** Sessões do dia (abertas primeiro), com o nome do evento. */
 export const sessionsOf = (day: string) => db.all(`SELECT p.*, o.contact_name AS event_name, u.name AS user_name,
-    extract(epoch FROM p.ends_at) * 1000 AS ends_ms, extract(epoch FROM coalesce(p.stopped_at, now()) - p.started_at) / 60 AS played
+    extract(epoch FROM p.ends_at) * 1000 AS ends_ms,
+    round(extract(epoch FROM p.ends_at - p.paused_at)) AS paused_left,
+    (extract(epoch FROM coalesce(p.stopped_at, now()) - p.started_at) - p.paused_seconds
+      - CASE WHEN p.stopped_at IS NULL THEN coalesce(extract(epoch FROM now() - p.paused_at), 0) ELSE 0 END) / 60 AS played
   FROM play_sessions p LEFT JOIN opportunities o ON o.id=p.opportunity_id LEFT JOIN users u ON u.id=p.user_id
   WHERE (p.started_at AT TIME ZONE '${zone}')::date = ?::date ORDER BY (p.stopped_at IS NULL) DESC, p.ends_at, p.id`, day);
 
