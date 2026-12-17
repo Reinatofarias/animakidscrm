@@ -223,8 +223,48 @@ test('ecossistema: brincômetro com tempo, aviso, cobrança e lançamento no Fin
   let page = await text('/crm/brincometro', user);
   assert.match(page, /Festa de Helena Dias/);
   assert.match(page, /15 min[\s\S]*R\$\s10,00/);
-  // Sem nome, não começa.
-  assert.equal((await post('/crm/brincometro/iniciar', { package: '0' }, user)).status, 422);
+  // Sem dados, começa a contar (o responsável ainda não chegou); o cartão fica com dados pendentes.
+  assert.equal((await post('/crm/brincometro/iniciar', { band: '7', package: '0' }, user)).status, 303);
+  const pending = await one("SELECT id, ends_at FROM play_sessions WHERE band='7'");
+  assert.match(await text('/crm/brincometro', user), /Pulseira 7[\s\S]*Dados pendentes[\s\S]*Completar dados/);
+  // Completa os dados com o tempo correndo: o horário de término não muda.
+  assert.equal((await post(`/crm/brincometro/${pending.id}/dados`, { child_name: 'Ana Júlia', guardian_name: 'Paula', guardian_phone: '(69) 98888-1234', band: '7' }, user)).status, 303);
+  const completed = await one('SELECT child_name, guardian_phone, ends_at FROM play_sessions WHERE id=' + pending.id);
+  assert.equal(completed.child_name, 'Ana Júlia');
+  assert.equal(completed.guardian_phone, '5569988881234');
+  assert.equal(completed.ends_at.getTime(), pending.ends_at.getTime());
+  // Telefone inválido na edição: volta com o cartão aberto e o erro.
+  const badEdit = await post(`/crm/brincometro/${pending.id}/dados`, { child_name: 'Ana Júlia', guardian_phone: '123' }, user);
+  assert.equal(badEdit.status, 422);
+  assert.match(await badEdit.text(), /play-edit" data-play-edit open/);
+  // Pausa: congela o tempo; retomar empurra o término pelo tempo parado.
+  await one("UPDATE play_sessions SET started_at=now() - interval '5 minutes', ends_at=now() + interval '10 minutes' WHERE id=$1 RETURNING id", [pending.id]);
+  assert.equal((await post(`/crm/brincometro/${pending.id}/pausar`, {}, user)).status, 303);
+  assert.equal((await post(`/crm/brincometro/${pending.id}/pausar`, {}, user)).status, 303); // dois toques: pausa uma vez só
+  page = await text('/crm/brincometro', user);
+  assert.match(page, /is-paused" data-play-timer data-ends="\d+" data-paused="(59\d|600)"/);
+  assert.match(page, /Retomar/);
+  // Acréscimo com a criança pausada soma ao tempo que faltava.
+  assert.equal((await post(`/crm/brincometro/${pending.id}/mais`, { extra: '15' }, user)).status, 303);
+  assert.match(await text('/crm/brincometro', user), /data-paused="(149\d|1500)"/);
+  // Simula 3 minutos de pausa e retoma.
+  await one("UPDATE play_sessions SET paused_at=paused_at - interval '3 minutes', ends_at=ends_at - interval '3 minutes', started_at=started_at - interval '3 minutes' WHERE id=$1 RETURNING id", [pending.id]);
+  assert.equal((await post(`/crm/brincometro/${pending.id}/retomar`, {}, user)).status, 303);
+  const resumed = await one('SELECT paused_at, paused_seconds, round(extract(epoch FROM ends_at - now()))::int AS left FROM play_sessions WHERE id=' + pending.id);
+  assert.equal(resumed.paused_at, null);
+  assert.ok(resumed.paused_seconds >= 179 && resumed.paused_seconds <= 182, String(resumed.paused_seconds));
+  assert.ok(resumed.left >= 1495 && resumed.left <= 1500, String(resumed.left));
+  // Só aceita os tempos de acréscimo dos pacotes.
+  assert.equal((await post(`/crm/brincometro/${pending.id}/mais`, { extra: '7' }, user)).status, 422);
+  assert.match(await text('/crm/brincometro', user), /name="extra" value="15">\+15 min[\s\S]*name="extra" value="30">\+30 min[\s\S]*name="extra" value="60">\+60 min/);
+  // Pausa de novo e encerra: o tempo brincado desconta as pausas (5 + 3 min passados, 3 pausados = 5 min).
+  assert.equal((await post(`/crm/brincometro/${pending.id}/pausar`, {}, user)).status, 303);
+  assert.equal((await post(`/crm/brincometro/${pending.id}/encerrar`, {}, user)).status, 303);
+  const ended = await one('SELECT paused_at, round((extract(epoch FROM stopped_at - started_at) - paused_seconds) / 60)::int AS played FROM play_sessions WHERE id=' + pending.id);
+  assert.equal(ended.paused_at, null);
+  assert.equal(ended.played, 5);
+  assert.match(await text('/crm/brincometro', user), /Ana Júlia[\s\S]*<td>5 de 30 min/);
+  await one('DELETE FROM play_sessions WHERE id=$1 RETURNING id', [pending.id]);
   // Festa fechada: só controla o tempo (Outro, sem valor).
   assert.equal((await post('/crm/brincometro/iniciar', { event: String(party.id), child_name: 'Theo', band: '12', package: 'custom', minutes: '20' }, user)).status, 303);
   // Avulso na praça com pacote cobrado.

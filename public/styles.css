@@ -1388,6 +1388,16 @@ dialog.modal { scroll-margin-top: 5rem; }
 @keyframes play-pulse { from { box-shadow: 0 0 0 0 rgba(236, 3, 91, .0); } to { box-shadow: 0 0 0 4px rgba(236, 3, 91, .25); } }
 .play-packages { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
 .play-launch { display: grid; gap: .5rem; margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid #EEF0F5; }
+.play-card.is-paused { background: #F2F6FF; border-color: #8FB3F2; }
+.play-card.is-paused .play-time strong { color: #4A6FB5; }
+.play-main[data-play-open] { cursor: pointer; }
+.tag.tag-warn { background: #FFF1D6; color: #9A5B00; }
+.play-extras { grid-column: 1 / -1; display: flex; gap: .35rem; align-items: center; flex-wrap: wrap; justify-content: flex-end; font-size: .8rem; }
+.play-edit { grid-column: 1 / -1; border-top: 1px dashed #E4E7EC; padding-top: .4rem; }
+.play-edit > summary { cursor: pointer; font-size: .85rem; font-weight: 600; color: var(--c-muted); list-style: none; display: inline-flex; align-items: center; gap: .3rem; }
+.play-edit > summary::-webkit-details-marker { display: none; }
+.play-edit .icon { width: .95rem; height: .95rem; }
+.play-edit[open] > summary { color: var(--c-text); margin-bottom: .5rem; }
 .play-history td small { font-weight: 400; }
 .play-history .icon { width: .9rem; height: .9rem; color: #1FAF54; vertical-align: -2px; }
 

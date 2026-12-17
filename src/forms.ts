@@ -12,7 +12,8 @@ export const questionTypes = {
   number: 'Número'
 } as const;
 export type QuestionType = keyof typeof questionTypes;
-export type Question = { id: string; label: string; type: QuestionType; options: string[]; required: boolean; help: string };
+/** after_consent: a pergunta aparece logo abaixo da autorização (ex.: pesquisa da página de aniversários). */
+export type Question = { id: string; label: string; type: QuestionType; options: string[]; required: boolean; help: string; after_consent?: boolean };
 export type FormConfig = {
   labels: { name: string; phone: string };
   city: { enabled: boolean; required: boolean; label: string };
@@ -207,7 +208,8 @@ export async function formFromFields(fields: Record<string, string>, current?: C
     if (help.length > 200) throw new FormError('Use até 200 caracteres na explicação da pergunta “' + label + '”.', key('help'));
     const id = /^[a-z0-9]{8}$/.test(fields[key('id')] || '') ? fields[key('id')] : randomBytes(4).toString('hex');
     const order = Number(fields[key('order')]);
-    questions.push({ id, label, type, options, required: fields[key('required')] === '1', help, order: Number.isFinite(order) ? order : 999 + index });
+    const placement = fields[key('after_consent')] === '1' ? { after_consent: true } : {};
+    questions.push({ id, label, type, options, required: fields[key('required')] === '1', help, ...placement, order: Number.isFinite(order) ? order : 999 + index });
   }
   if (questions.length > 30) throw new FormError('Use até 30 perguntas extras por página.');
   config.questions = questions.sort((a, b) => a.order - b.order).map(({ order: _order, ...question }) => question);

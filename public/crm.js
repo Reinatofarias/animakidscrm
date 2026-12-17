@@ -376,10 +376,13 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
     const now = Date.now() + offset;
     let over = 0;
     list.querySelectorAll('[data-play-timer]').forEach(card => {
-      const left = Math.round((Number(card.dataset.ends) - now) / 1000);
+      // Pausado: mostra o tempo que faltava quando parou, sem apitar. Correndo: calcula pelo horário de término.
+      const paused = card.dataset.paused !== undefined;
+      const left = paused ? Number(card.dataset.paused) : Math.round((Number(card.dataset.ends) - now) / 1000);
       const abs = Math.abs(left);
       card.querySelector('[data-play-left]').textContent = (left < 0 ? '+' : '') + pad(Math.floor(abs / 60)) + ':' + pad(abs % 60);
-      card.classList.toggle('is-ending', left > 0 && left <= 120);
+      card.classList.toggle('is-ending', !paused && left > 0 && left <= 120);
+      if (paused) return;
       if (left <= 0) {
         over++;
         card.classList.add('is-over');
@@ -394,10 +397,18 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
   };
   tick();
   setInterval(tick, 1000);
-  // Atualiza a lista a cada minuto (outros celulares da equipe), menos quando alguém está digitando.
+  // Tocar no nome da criança abre a edição dos dados do cartão.
+  list.addEventListener('click', event => {
+    const main = event.target.closest('[data-play-open]');
+    if (!main) return;
+    const edit = main.closest('[data-play-timer]').querySelector('[data-play-edit]');
+    if (edit) { edit.open = !edit.open; if (edit.open) edit.querySelector('input')?.focus(); }
+  });
+  // Atualiza a lista a cada minuto (outros celulares da equipe), menos quando alguém está digitando ou editando dados.
   setInterval(() => {
     const active = document.activeElement;
     if (active && ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName)) return;
+    if (list.querySelector('[data-play-edit][open]')) return;
     location.reload();
   }, 60000);
 })();

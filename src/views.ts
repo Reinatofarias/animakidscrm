@@ -301,6 +301,10 @@ function questionInput(question: Question, values: Values, error?: FieldIssue) {
   return `<div class="field"><label for="${key}">${label}</label>${help}${control}${fieldError(error, key)}</div>`;
 }
 
+/** Perguntas extras de antes da autorização (false) ou de logo abaixo dela (true). */
+const questionsOf = (form: CaptureForm, values: Values, error: FieldIssue | undefined, afterConsent: boolean) =>
+  form.config.questions.filter(question => Boolean(question.after_consent) === afterConsent).map(question => questionInput(question, values, error)).join('');
+
 const presentation = (cls: string, caption = textDefaults.quote.video_caption) => `<figure class="presentation ${cls}"><video src="/media/vsl-puff-vertical.mp4?v=2" poster="/media/vsl-puff-vertical.webp?v=2" controls playsinline preload="none" aria-label="Vídeo de apresentação da carretinha"></video>${caption ? `<figcaption>${icon('star')} ${h(caption)}</figcaption>` : ''}</figure>`;
 
 /** Formulário do cadastro promocional: responsável, crianças (várias) e autorização obrigatória. */
@@ -324,8 +328,9 @@ function signupFields(form: CaptureForm, values: Values, error?: FieldIssue) {
       <input type="hidden" name="children_count" value="${rows}" data-children-count>
       ${Array.from({ length: rows }, (_, index) => child(index)).join('')}
       <button class="button button-ghost small" type="submit" name="add_child" value="1" formnovalidate data-child-add${rows >= maxChildren ? ' hidden' : ''}>${icon('plus')} ${h(texts.add_child)}</button></fieldset>
-    ${form.config.questions.map(question => questionInput(question, values, error)).join('')}
+    ${questionsOf(form, values, error, false)}
     <label class="check consent required-consent"><input type="checkbox" name="marketing_consent" value="1" required${checked(values.marketing_consent === '1')}${invalid(error, 'marketing_consent')}> <span>${h(texts.marketing_consent)}</span></label>${fieldError(error, 'marketing_consent')}
+    ${questionsOf(form, values, error, true)}
     <p class="privacy" id="privacy-note">${icon('lock')}<span>${h(texts.privacy_note)} <a href="/privacidade">Política de privacidade</a>.</span></p>`;
 }
 
@@ -356,7 +361,7 @@ export function quote(form: CaptureForm, values: Values, error?: FieldIssue) {
       ${setup.date.enabled ? `<div class="field"><label for="f-date">${h(setup.date.label)}${setup.date.required ? '' : ' <span class="optional">(opcional)</span>'}</label><input id="f-date" type="date" name="date" value="${h(values.date)}"${invalid(error, 'date')}>
         <label class="check"><input type="checkbox" name="unknown" value="1"${checked(values.unknown === '1')}> ${h(texts.unknown_date)}</label>${fieldError(error, 'date')}</div>` : ''}
       ${setup.type.enabled ? `<fieldset class="field"${invalid(error, 'type')}><legend>${h(setup.type.label)}${setup.type.required ? '' : ' <span class="optional">(opcional)</span>'}</legend><div class="pills">${types}</div>${fieldError(error, 'type')}</fieldset>` : ''}
-      ${setup.questions.map(question => questionInput(question, values, error)).join('')}
+      ${questionsOf(form, values, error, false)}
       ${setup.birthday?.enabled ? `<fieldset class="field birthday-field"><legend>${h(setup.birthday.label)} <span class="optional">(opcional)</span></legend>
         <p class="hint">${h(texts.birthday_hint)}</p>
         <div class="pair"><label for="f-bname">Primeiro nome do aniversariante<input id="f-bname" name="birthday_name" maxlength="40" autocomplete="off" value="${h(values.birthday_name)}"${invalid(error, 'birthday_name')}></label>
@@ -364,6 +369,7 @@ export function quote(form: CaptureForm, values: Values, error?: FieldIssue) {
         <label class="check"><input type="checkbox" name="birthday_consent" value="1"${checked(values.birthday_consent === '1')}${invalid(error, 'birthday_consent')}> <span>Sou o responsável e autorizo guardar esse primeiro nome e a data para receber o lembrete.</span></label>${fieldError(error, 'birthday_date')}${fieldError(error, 'birthday_name')}${fieldError(error, 'birthday_consent')}</fieldset>` : ''}
       ${setup.notes.enabled ? field('notes', setup.notes.label, `<textarea id="f-notes" name="notes" rows="3" maxlength="1500" aria-describedby="privacy-note">${h(values.notes)}</textarea>`, true) : ''}
       ${form.slug === 'whatsapp' ? '' : `<label class="check consent"><input type="checkbox" name="image_consent" value="1"${checked(values.image_consent === '1')}> <span>${h(texts.image_consent)} <span class="optional">(opcional, pode ser retirado a qualquer momento)</span></span></label>`}
+      ${questionsOf(form, values, error, true)}
       <p class="privacy" id="privacy-note">${icon('lock')}<span>${h(texts.privacy_note)} <a href="/privacidade">Política de privacidade</a>.</span></p>`}
       <button class="button button-pink button-lg button-block" type="submit">${h(form.submit_label)} ${icon('send')}</button>
     </div></form></div>${video ? presentation('mobile-only', texts.video_caption) : ''}</div></section>`, undefined, 'public', path, form.theme);
@@ -1054,6 +1060,7 @@ function questionEditor(question: Partial<Question> & { order?: number }, index:
     <label>Opções <span class="optional">(uma por linha, só para perguntas de escolha)</span><textarea name="${key('options')}" rows="3"${invalid(error, key('options'))}>${h((question.options || []).join('\n'))}</textarea>${fieldError(error, key('options'))}</label>
     <label>Explicação <span class="optional">(opcional)</span><input name="${key('help')}" maxlength="200" value="${h(question.help)}"></label>
     <div class="q-flags"><label class="check"><input type="checkbox" name="${key('required')}" value="1"${checked(question.required)}> Obrigatória</label>
+    <label class="check"><input type="checkbox" name="${key('after_consent')}" value="1"${checked(question.after_consent)}> Mostrar abaixo da autorização</label>
     ${isNew ? '' : `<label class="check danger"><input type="checkbox" name="${key('remove')}" value="1"> Remover</label>`}</div></fieldset>`;
 }
 
@@ -1069,7 +1076,7 @@ export async function pageEditor(user: User, form: CaptureForm | undefined, valu
     for (let index = 0; index < Math.min(Number(values.q_count) || 0, 40); index++) {
       const key = (name: string) => values[`q${index}_${name}`] || '';
       if (!key('label') && index < Number(values.q_count) - 1) continue;
-      questions.push({ id: key('id'), label: key('label'), type: key('type') as Question['type'], options: key('options').split(/\r?\n/).filter(Boolean), help: key('help'), required: key('required') === '1', order: Number(key('order')) || index + 1 });
+      questions.push({ id: key('id'), label: key('label'), type: key('type') as Question['type'], options: key('options').split(/\r?\n/).filter(Boolean), help: key('help'), required: key('required') === '1', after_consent: key('after_consent') === '1', order: Number(key('order')) || index + 1 });
     }
     questions = questions.filter(question => question.label);
   }
@@ -1288,7 +1295,12 @@ export function settingsPage(user: User, values: Record<string, string>, saved =
 }
 
 /** Configurações: mensagens prontas, metas, retorno automático, Pix, pós-festa, indicação e dados da empresa. */
-export type PlayView = { day: string; sessions: Row[]; events: Row[]; packages: { minutes: number; cents: number }[]; pending: Row[]; values?: Record<string, string>; error?: FieldIssue; message?: string };
+export type PlayView = {
+  day: string; sessions: Row[]; events: Row[]; packages: { minutes: number; cents: number }[]; extras: number[]; pending: Row[];
+  values?: Record<string, string>; error?: FieldIssue; message?: string;
+  /** Cartão com a edição de dados aberta (depois de um erro ao salvar). */
+  editing?: { id: number; values: Record<string, string>; error: FieldIssue };
+};
 /** Resultado da busca geral. */
 export function searchPage(user: User, q: string, clients: Row[], leads: Row[]) {
   const none = q.length >= 2 && !clients.length && !leads.length;
@@ -1304,7 +1316,7 @@ export function searchPage(user: User, q: string, clients: Row[], leads: Row[]) 
 
 /** Brincômetro: cronômetro por criança no celular da equipe, com aviso quando o tempo acaba. */
 export function playPage(user: User, view: PlayView) {
-  const { day, sessions, events, packages, pending } = view;
+  const { day, sessions, events, packages, extras, pending, editing } = view;
   const values = view.values || {};
   const open = sessions.filter(row => !row.stopped_at);
   const done = sessions.filter(row => row.stopped_at);
@@ -1316,7 +1328,7 @@ export function playPage(user: User, view: PlayView) {
     ${view.error ? alert(view.error.message) : ''}
     <div class="field-pair"><label>Onde a carretinha está<select name="event"><option value="">Avulso (praça, shopping, evento aberto)</option>${events.map(row => option(row.id, 'Festa de ' + row.contact_name + (row.event_type ? ' · ' + row.event_type : ''), values.event)).join('')}</select></label>
     <label>Local <span class="optional">(se for avulso)</span><input name="place" maxlength="80" placeholder="Ex.: Praça da Matriz" value="${h(values.place)}"></label></div>
-    <div class="field-pair"><label>Nome da criança<input name="child_name" maxlength="80" required autocomplete="off" value="${h(values.child_name)}"${invalid(view.error, 'child_name')}></label>
+    <div class="field-pair"><label>Nome da criança <span class="optional">(pode completar depois)</span><input name="child_name" maxlength="80" autocomplete="off" value="${h(values.child_name)}"${invalid(view.error, 'child_name')}></label>
     <label>Pulseira <span class="optional">(número ou cor)</span><input name="band" maxlength="20" autocomplete="off" value="${h(values.band)}"></label></div>
     <div class="field-pair"><label>Responsável <span class="optional">(opcional)</span><input name="guardian_name" maxlength="80" autocomplete="off" value="${h(values.guardian_name)}"></label>
     <label>WhatsApp do responsável <span class="optional">(para avisar)</span><input name="guardian_phone" inputmode="tel" maxlength="20" autocomplete="off" value="${h(values.guardian_phone)}"${invalid(view.error, 'guardian_phone')}></label></div>
@@ -1326,17 +1338,34 @@ export function playPage(user: User, view: PlayView) {
     <div class="field-pair play-custom"><label>Minutos <span class="optional">(se escolheu Outro)</span><input name="minutes" type="number" min="1" max="600" inputmode="numeric" value="${h(values.minutes)}"${invalid(view.error, 'minutes')}></label>
     <label>Valor <span class="optional">(vazio = sem cobrança)</span><span class="money-input"><span>R$</span><input name="price" inputmode="decimal" maxlength="10" placeholder="0,00" value="${h(values.price)}"${invalid(view.error, 'price')}></span></label></div>
     <button class="button button-primary button-block">${icon('timer')} Começar a contar</button>
-    <p class="muted small-note">Os dados servem só para controlar o tempo e avisar o responsável.${user.role === 'admin' ? ' <a href="/crm/configuracoes#brincometro">Editar pacotes</a>' : ''}</p></form>`;
+    <p class="muted small-note">Se o responsável ainda não chegou, comece a contar e toque no cartão para completar os dados depois. Os dados servem só para controlar o tempo e avisar o responsável.${user.role === 'admin' ? ' <a href="/crm/configuracoes#brincometro">Editar pacotes</a>' : ''}</p></form>`;
+  const childLabel = (row: Row) => row.child_name ? String(row.child_name) : row.band ? `Pulseira ${row.band}` : 'Criança sem nome';
   const timer = (row: Row) => {
-    const waText = `Oi${row.guardian_name ? ', ' + String(row.guardian_name).split(/\s+/)[0] : ''}! O tempo de ${String(row.child_name).split(/\s+/)[0]} na carretinha da Anima Kids Festa acabou. Pode vir buscar? 😊`;
-    return `<li class="play-card" data-play-timer data-ends="${h(Math.round(Number(row.ends_ms)))}" data-name="${h(row.child_name)}">
-      <div class="play-time"><strong data-play-left>--:--</strong><small>de ${h(row.minutes)} min</small></div>
-      <div class="play-main"><strong>${h(row.child_name)}</strong>${row.band ? ` <span class="tag">Pulseira ${h(row.band)}</span>` : ''}<small>${h(where(row))}${row.guardian_name ? ' · ' + h(row.guardian_name) : ''}${Number(row.price_cents) ? ' · ' + money(row.price_cents) : ''}</small></div>
-      <div class="play-actions">${row.guardian_phone ? `<a class="icon-button small whats" href="${wa(row.guardian_phone)}?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener noreferrer" title="Avisar o responsável" aria-label="Avisar o responsável de ${h(row.child_name)}">${icon('chat')}</a>` : ''}
-        <form method="post" action="/crm/brincometro/${h(row.id)}/mais"><input type="hidden" name="extra" value="${packages[0]?.minutes && Number(row.price_cents) ? packages[0].minutes : 5}"><button class="button button-ghost small">+${packages[0]?.minutes && Number(row.price_cents) ? packages[0].minutes : 5} min</button></form>
-        <form method="post" action="/crm/brincometro/${h(row.id)}/encerrar"><button class="button button-primary small">${icon('check')} Saiu</button></form></div></li>`;
+    const firstName = row.child_name ? String(row.child_name).split(/\s+/)[0] : 'a criança';
+    const waText = `Oi${row.guardian_name ? ', ' + String(row.guardian_name).split(/\s+/)[0] : ''}! O tempo de ${firstName} na carretinha da Anima Kids Festa acabou. Pode vir buscar? 😊`;
+    const paused = row.paused_at != null;
+    const missing = !row.child_name || !row.guardian_phone;
+    const edit = editing?.id === Number(row.id) ? editing : undefined;
+    const data = edit?.values ?? { child_name: row.child_name, guardian_name: row.guardian_name, guardian_phone: row.guardian_phone, band: row.band };
+    // Tocar no cartão abre a edição dos dados. Salvar não mexe no tempo.
+    const editForm = `<details class="play-edit" data-play-edit${edit ? ' open' : ''}><summary>${icon('edit')} ${missing ? 'Completar dados' : 'Editar dados'}</summary>
+      <form class="fields" method="post" action="/crm/brincometro/${h(row.id)}/dados">${edit ? alert(edit.error.message!) : ''}
+      <div class="field-pair"><label>Nome da criança<input name="child_name" maxlength="80" autocomplete="off" value="${h(data.child_name)}"${invalid(edit?.error, 'child_name')}></label>
+      <label>Pulseira <span class="optional">(número ou cor)</span><input name="band" maxlength="20" autocomplete="off" value="${h(data.band)}"></label></div>
+      <div class="field-pair"><label>Responsável<input name="guardian_name" maxlength="80" autocomplete="off" value="${h(data.guardian_name)}"></label>
+      <label>WhatsApp do responsável<input name="guardian_phone" inputmode="tel" maxlength="20" autocomplete="off" value="${h(data.guardian_phone)}"${invalid(edit?.error, 'guardian_phone')}></label></div>
+      <button class="button button-primary small">${icon('check')} Salvar dados</button> <small class="muted">O tempo continua contando.</small></form></details>`;
+    const phoneEnd = row.guardian_phone ? ' · final ' + String(row.guardian_phone).slice(-4) : '';
+    return `<li class="play-card${paused ? ' is-paused' : ''}" data-play-timer data-ends="${h(Math.round(Number(row.ends_ms)))}"${paused ? ` data-paused="${h(Math.round(Number(row.paused_left)))}"` : ''} data-name="${h(childLabel(row))}">
+      <div class="play-time"><strong data-play-left>--:--</strong><small>${paused ? 'pausado · ' : ''}de ${h(row.minutes)} min</small></div>
+      <div class="play-main" data-play-open><strong>${h(childLabel(row))}</strong>${row.child_name && row.band ? ` <span class="tag">Pulseira ${h(row.band)}</span>` : ''}${missing ? ' <span class="tag tag-warn">Dados pendentes</span>' : ''}<small>${h(where(row))}${row.guardian_name ? ' · ' + h(row.guardian_name) : ''}${h(phoneEnd)}${Number(row.price_cents) ? ' · ' + money(row.price_cents) : ''}</small></div>
+      <div class="play-actions">${row.guardian_phone ? `<a class="icon-button small whats" href="${wa(row.guardian_phone)}?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener noreferrer" title="Avisar o responsável" aria-label="Avisar o responsável de ${h(childLabel(row))}">${icon('chat')}</a>` : ''}
+        <form method="post" action="/crm/brincometro/${h(row.id)}/${paused ? 'retomar' : 'pausar'}"><button class="button button-ghost small" aria-label="${paused ? 'Retomar' : 'Pausar'} o tempo de ${h(childLabel(row))}">${paused ? '▶ Retomar' : '❚❚ Pausar'}</button></form>
+        <form method="post" action="/crm/brincometro/${h(row.id)}/encerrar"><button class="button button-primary small">${icon('check')} Saiu</button></form></div>
+      <form class="play-extras" method="post" action="/crm/brincometro/${h(row.id)}/mais" aria-label="Mais tempo para ${h(childLabel(row))}"><span class="muted">Mais tempo:</span>${extras.map(minutes => `<button class="button button-ghost small" name="extra" value="${minutes}">+${minutes} min</button>`).join('')}</form>
+      ${editForm}</li>`;
   };
-  const history = done.length ? `<table class="table play-history"><thead><tr><th>Criança</th><th>Onde</th><th>Tempo</th><th>Valor</th></tr></thead><tbody>${done.map(row => `<tr><td>${h(row.child_name)}${row.band ? ` <small class="muted">(${h(row.band)})</small>` : ''}</td><td>${h(where(row))}</td><td>${Math.round(Number(row.played))} de ${h(row.minutes)} min</td><td>${Number(row.price_cents) ? money(row.price_cents) + (row.finance_entry_id ? ' ' + icon('check') : '') : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Ninguém terminou de brincar ainda.</p>';
+  const history = done.length ? `<table class="table play-history"><thead><tr><th>Criança</th><th>Onde</th><th>Tempo</th><th>Valor</th></tr></thead><tbody>${done.map(row => `<tr><td>${h(childLabel(row))}${row.child_name && row.band ? ` <small class="muted">(${h(row.band)})</small>` : ''}</td><td>${h(where(row))}</td><td>${Math.round(Number(row.played))} de ${h(row.minutes)} min</td><td>${Number(row.price_cents) ? money(row.price_cents) + (row.finance_entry_id ? ' ' + icon('check') : '') : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Ninguém terminou de brincar ainda.</p>';
   const launch = pending.length ? `<div class="play-launch">${pending.map(row => `<form method="post" action="/crm/brincometro/lancar"><input type="hidden" name="dia" value="${h(day)}"><input type="hidden" name="event" value="${h(row.opportunity_id ?? '')}">
     <button class="button button-ghost small">${icon('wallet')} Lançar ${money(row.total)} no Financeiro</button> <small class="muted">${h(row.event_name ? 'Festa de ' + row.event_name : row.place || 'Avulso')} · ${h(row.children)} ${Number(row.children) === 1 ? 'criança' : 'crianças'}</small></form>`).join('')}</div>` : '';
   const shift = (delta: number) => new Date(Date.parse(day + 'T12:00:00Z') + delta * 86_400_000).toISOString().slice(0, 10);

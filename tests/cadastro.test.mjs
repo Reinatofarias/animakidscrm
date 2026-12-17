@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { startApp } from './harness.mjs';
 import { nextBirthday } from '../src/clients.ts';
 import { leadFor, childLeads, guardianLeads } from '../src/reminders.ts';
@@ -30,7 +31,7 @@ test('aniversários: cálculo na virada do ano e antecedência dos avisos', () =
 });
 
 test('cadastro promocional, crianças, consentimento, WhatsApp e avisos', { timeout: 30000 }, async t => {
-  const { one, request, post, text, hidden, signIn } = await startApp(t);
+  const { db, one, request, post, text, hidden, signIn } = await startApp(t);
   const admin = await signIn('admin');
   const count = async table => (await one(`SELECT count(*)::int AS total FROM ${table}`)).total;
 
@@ -194,4 +195,25 @@ test('cadastro promocional, crianças, consentimento, WhatsApp e avisos', { time
   const home = await text('/');
   assert.match(home, /POF, o mascote/);
   assert.doesNotMatch(home, /\bPuff\b/);
+
+  // Página /aniversario: a migração copia a página da praça e põe a pesquisa logo abaixo da autorização.
+  const migration = readFileSync(new URL('../migrations/009-brincometro-aniversario.sql', import.meta.url), 'utf8');
+  await db.query(migration);
+  await db.query(migration); // rodar de novo não duplica
+  assert.equal((await one("SELECT count(*)::int AS total FROM forms WHERE slug='aniversario'")).total, 1);
+  const praca = await text('/praca');
+  const birthday = await text('/aniversario');
+  const question = 'O que você achou da experiência de participar de um aniversário com a carretinha da Anima Kids Festas?';
+  assert.ok(!praca.includes(question), 'a página da praça continua igual');
+  const strip = body => body.replace(/action="\/(praca|aniversario)"/, 'action=""').replace(/<input type="hidden"[^>]*>/g, '').replace(/<label class="check consent required-consent">[\s\S]*?<\/label>[^<]*/, '').replace(/<div class="field"><label for="qa_aniv0001">[\s\S]*?<\/textarea><\/div>/, '');
+  assert.equal(strip(birthday).replace(/\s+/g, ' '), strip(praca).replace(/\s+/g, ' '), 'mesmo layout e perguntas, fora a pesquisa');
+  assert.match(birthday, /name="marketing_consent"[\s\S]*<\/label>[\s\S]*O que você achou da experiência[\s\S]*\(O que você mais gostou ou teve alguma coisa que você não gostou\?\)[\s\S]*<textarea name="qa_aniv0001"/);
+  const party = { ...hidden(birthday), name: 'Lia Prado', phone: '(69) 98222-4455', child_name_0: 'Davi Prado', child_date_0: bornIn(2020, 90), marketing_consent: '1', qa_aniv0001: 'Amamos o escorregador!' };
+  assert.equal((await post('/aniversario', party)).status, 200);
+  const answered = await one("SELECT o.answers, o.origin FROM opportunities o JOIN contacts c ON c.id=o.contact_id WHERE c.phone='5569982224455'");
+  assert.equal(answered.origin, '/aniversario');
+  assert.deepEqual(answered.answers, [{ label: question, value: 'Amamos o escorregador!' }]);
+  // No editor, a pergunta fica marcada para aparecer abaixo da autorização.
+  const birthdayForm = await one("SELECT id FROM forms WHERE slug='aniversario'");
+  assert.match(await text(`/crm/paginas/${birthdayForm.id}`, admin), /name="q0_after_consent" value="1" checked/);
 });
