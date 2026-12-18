@@ -305,7 +305,7 @@ function questionInput(question: Question, values: Values, error?: FieldIssue) {
 const questionsOf = (form: CaptureForm, values: Values, error: FieldIssue | undefined, afterConsent: boolean) =>
   form.config.questions.filter(question => Boolean(question.after_consent) === afterConsent).map(question => questionInput(question, values, error)).join('');
 
-const presentation = (cls: string, caption = textDefaults.quote.video_caption) => `<figure class="presentation ${cls}"><video src="/media/vsl-puff-vertical.mp4?v=2" poster="/media/vsl-puff-vertical.webp?v=2" controls playsinline preload="none" aria-label="Vídeo de apresentação da carretinha"></video>${caption ? `<figcaption>${icon('star')} ${h(caption)}</figcaption>` : ''}</figure>`;
+const presentation = (cls: string, caption = textDefaults.quote.video_caption) => `<figure class="presentation ${cls}"><video src="/media/vsl-puff-vertical.mp4?v=3" poster="/media/vsl-puff-vertical.webp?v=3" controls playsinline preload="none" aria-label="Vídeo de apresentação da carretinha"></video>${caption ? `<figcaption>${icon('star')} ${h(caption)}</figcaption>` : ''}</figure>`;
 
 /** Formulário do cadastro promocional: responsável, crianças (várias) e autorização obrigatória. */
 function signupFields(form: CaptureForm, values: Values, error?: FieldIssue) {
