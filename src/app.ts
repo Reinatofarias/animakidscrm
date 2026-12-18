@@ -20,7 +20,7 @@ import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
 import { closingPdf, contractPdf, imageTermPdf, proposalPdf, receiptPdf, reportPdf } from './pdf.ts';
 import { daySheets, saveSheet } from './ficha.ts';
-import { changeSession, eventsToday, extrasOf, launchDay, packagesOf, sessionsOf, startSession, today as playToday, unlaunched, updatePeople } from './brincometro.ts';
+import { changeSession, deleteSession, eventsToday, extrasOf, launchDay, openRateOf, packagesOf, sessionsOf, startSession, today as playToday, unlaunched, updatePayment, updatePeople } from './brincometro.ts';
 import { afterParties, contactByReferral, ensureReferralCode, markAfterParty, markReward, pendingRewards, revokedContacts } from './posfesta.ts';
 import { monthShort } from './charts.ts';
 import { revokeMarketing, setWhatsappStatus, signup } from './signup.ts';
@@ -589,11 +589,11 @@ async function route(req: IncomingMessage, res: ServerResponse) {
     if (path === '/crm/brincometro' || path.startsWith('/crm/brincometro/')) {
       const settings = await getSettings();
       const screen = async (day: string, extra: Partial<PlayView> = {}, status = 200) => html(res, playPage(user, {
-        day, sessions: await sessionsOf(day), events: await eventsToday(), packages: packagesOf(settings), extras: extrasOf(settings), pending: await unlaunched(day), ...extra
+        day, sessions: await sessionsOf(day), events: await eventsToday(), packages: packagesOf(settings), extras: extrasOf(settings), openRate: openRateOf(settings), pending: await unlaunched(day), ...extra
       }), status);
       if (method === 'GET' && path === '/crm/brincometro') {
         const asked = url.searchParams.get('dia') || '';
-        const message = url.searchParams.has('lancado') ? 'Valor lançado no Financeiro.' : url.searchParams.has('iniciado') ? 'Cronômetro iniciado.' : url.searchParams.has('dados') ? 'Dados salvos. O tempo continuou contando.' : '';
+        const message = url.searchParams.has('lancado') ? 'Valor lançado no Financeiro.' : url.searchParams.has('iniciado') ? 'Cronômetro iniciado.' : url.searchParams.has('dados') ? 'Dados salvos. O tempo continuou contando.' : url.searchParams.has('excluido') ? 'Registro excluído.' : url.searchParams.has('pago') ? 'Pagamento atualizado.' : '';
         return screen(validDate(asked) && asked <= playToday() ? asked : playToday(), { message, values: url.searchParams.get('evento') ? { event: url.searchParams.get('evento')!, package: '' } : undefined });
       }
       if (method === 'POST' && path === '/crm/brincometro/iniciar') {
@@ -626,6 +626,33 @@ async function route(req: IncomingMessage, res: ServerResponse) {
           return screen(playToday(), { editing: { id: Number(people[1]), values: fields, error: { message: error.message, field: error.field } } }, 422);
         }
         return redirect(res, '/crm/brincometro?dados=1');
+      }
+      // Excluir (teste ou erro): só administrador, para ninguém apagar registro para fechar o caixa.
+      const remove = path.match(/^\/crm\/brincometro\/([1-9][0-9]{0,14})\/excluir$/);
+      if (remove && method === 'POST') {
+        if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem excluir registros do Brincômetro.');
+        const fields = await form(req);
+        const day = validDate(fields.dia || '') ? fields.dia : playToday();
+        try {
+          await deleteSession(Number(remove[1]));
+        } catch (error) {
+          if (!(error instanceof FormError)) throw error;
+          return screen(day, { error: { message: error.message, field: error.field } }, 422);
+        }
+        return redirect(res, `/crm/brincometro?dia=${day}&excluido=1`);
+      }
+      // Pago ou A pagar, com a forma de pagamento.
+      const payment = path.match(/^\/crm\/brincometro\/([1-9][0-9]{0,14})\/pagamento$/);
+      if (payment && method === 'POST') {
+        const fields = await form(req);
+        const day = validDate(fields.dia || '') ? fields.dia : playToday();
+        try {
+          await updatePayment(Number(payment[1]), fields);
+        } catch (error) {
+          if (!(error instanceof FormError)) throw error;
+          return screen(day, { error: { message: error.message, field: error.field } }, 422);
+        }
+        return redirect(res, `/crm/brincometro?dia=${day}&pago=1`);
       }
       const change = path.match(/^\/crm\/brincometro\/([1-9][0-9]{0,14})\/(encerrar|mais|pausar|retomar)$/);
       if (change && method === 'POST') {

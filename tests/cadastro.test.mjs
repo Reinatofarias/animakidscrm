@@ -216,4 +216,18 @@ test('cadastro promocional, crianças, consentimento, WhatsApp e avisos', { time
   // No editor, a pergunta fica marcada para aparecer abaixo da autorização.
   const birthdayForm = await one("SELECT id FROM forms WHERE slug='aniversario'");
   assert.match(await text(`/crm/paginas/${birthdayForm.id}`, admin), /name="q0_after_consent" value="1" checked/);
+
+  // Página /clientes (quem já alugou): cópia exata da praça em outro link; a origem separa os cadastros.
+  const rentals = readFileSync(new URL('../migrations/010-brincometro-campo.sql', import.meta.url), 'utf8');
+  await db.query(rentals);
+  await db.query(rentals); // rodar de novo não duplica
+  assert.equal((await one("SELECT count(*)::int AS total FROM forms WHERE slug='clientes'")).total, 1);
+  const clients = await text('/clientes');
+  const same = body => body.replace(/action="\/(praca|clientes)"/, 'action=""').replace(/<input type="hidden"[^>]*>/g, '').replace(/\s+/g, ' ');
+  assert.equal(same(clients), same(await text('/praca')), 'mesmo layout e perguntas da praça');
+  const rental = { ...hidden(clients), name: 'Rita Souza', phone: '(69) 98333-1122', child_name_0: 'Gael Souza', child_date_0: bornIn(2019, 40), marketing_consent: '1' };
+  assert.equal((await post('/clientes', rental)).status, 200);
+  const fromRental = await one("SELECT o.origin, f.name FROM opportunities o JOIN contacts c ON c.id=o.contact_id JOIN forms f ON f.id=o.form_id WHERE c.phone='5569983331122'");
+  assert.equal(fromRental.origin, '/clientes');
+  assert.equal(fromRental.name, 'Clientes que já alugaram');
 });

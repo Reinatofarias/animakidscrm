@@ -1297,6 +1297,8 @@ export function settingsPage(user: User, values: Record<string, string>, saved =
 /** Configurações: mensagens prontas, metas, retorno automático, Pix, pós-festa, indicação e dados da empresa. */
 export type PlayView = {
   day: string; sessions: Row[]; events: Row[]; packages: { minutes: number; cents: number }[]; extras: number[]; pending: Row[];
+  /** Valor por minuto do pacote "Em aberto" (centavos), 0 = sem cobrança. */
+  openRate?: number;
   values?: Record<string, string>; error?: FieldIssue; message?: string;
   /** Cartão com a edição de dados aberta (depois de um erro ao salvar). */
   editing?: { id: number; values: Record<string, string>; error: FieldIssue };
@@ -1314,70 +1316,110 @@ export function searchPage(user: User, q: string, clients: Row[], leads: Row[]) 
   </div>`, user);
 }
 
-/** Brincômetro: cronômetro por criança no celular da equipe, com aviso quando o tempo acaba. */
+/**
+ * Brincômetro: cronômetro por criança no celular da equipe, com aviso quando o tempo acaba.
+ * Cartões em grade (relógio grande, pausa no cartão, menu ⋮), Pago ou A pagar, pacote "Em aberto" e
+ * janela de Finalizar com tempo contratado, usado e devolução.
+ */
 export function playPage(user: User, view: PlayView) {
   const { day, sessions, events, packages, extras, pending, editing } = view;
+  const openRate = view.openRate || 0;
   const values = view.values || {};
+  const isAdmin = user.role === 'admin';
   const open = sessions.filter(row => !row.stopped_at);
   const done = sessions.filter(row => row.stopped_at);
   const charged = sessions.reduce((sum, row) => sum + Number(row.price_cents), 0);
   const isToday = day === todayIso();
   const where = (row: Row) => row.event_name ? 'Festa de ' + row.event_name : row.place || 'Avulso';
   const chosenPackage = values.package ?? (packages.length ? '0' : 'custom');
+  const paidChoice = values.paid ?? '0';
+  const dayField = `<input type="hidden" name="dia" value="${h(day)}">`;
+  const methodSelect = (selected: string) => `<select name="payment_method" aria-label="Forma de pagamento"><option value="">Forma de pagamento</option>${methods.map(item => option(item, item, selected)).join('')}</select>`;
   const startForm = `<form class="fields play-start" method="post" action="/crm/brincometro/iniciar">
     ${view.error ? alert(view.error.message) : ''}
-    <div class="field-pair"><label>Onde a carretinha está<select name="event"><option value="">Avulso (praça, shopping, evento aberto)</option>${events.map(row => option(row.id, 'Festa de ' + row.contact_name + (row.event_type ? ' · ' + row.event_type : ''), values.event)).join('')}</select></label>
-    <label>Local <span class="optional">(se for avulso)</span><input name="place" maxlength="80" placeholder="Ex.: Praça da Matriz" value="${h(values.place)}"></label></div>
     <div class="field-pair"><label>Nome da criança <span class="optional">(pode completar depois)</span><input name="child_name" maxlength="80" autocomplete="off" value="${h(values.child_name)}"${invalid(view.error, 'child_name')}></label>
-    <label>Pulseira <span class="optional">(número ou cor)</span><input name="band" maxlength="20" autocomplete="off" value="${h(values.band)}"></label></div>
-    <div class="field-pair"><label>Responsável <span class="optional">(opcional)</span><input name="guardian_name" maxlength="80" autocomplete="off" value="${h(values.guardian_name)}"></label>
-    <label>WhatsApp do responsável <span class="optional">(para avisar)</span><input name="guardian_phone" inputmode="tel" maxlength="20" autocomplete="off" value="${h(values.guardian_phone)}"${invalid(view.error, 'guardian_phone')}></label></div>
+    <label>Responsável <span class="optional">(pode completar depois)</span><input name="guardian_name" maxlength="80" autocomplete="off" value="${h(values.guardian_name)}"></label></div>
+    ${events.length ? `<label>Onde a carretinha está<select name="event"><option value="">Praça, feira ou evento aberto</option>${events.map(row => option(row.id, 'Festa de ' + row.contact_name + (row.event_type ? ' · ' + row.event_type : ''), values.event)).join('')}</select></label>` : ''}
     <fieldset class="choice-cards play-packages"><legend>Tempo</legend>
-      ${packages.map((item, index) => `<label class="choice-card"><input type="radio" name="package" value="${index}"${chosenPackage === String(index) ? ' checked' : ''}><span><strong>${item.minutes} min</strong><small>${item.cents ? money(item.cents) : 'sem cobrança'}</small></span></label>`).join('')}
-      <label class="choice-card"><input type="radio" name="package" value="custom"${chosenPackage === 'custom' ? ' checked' : ''}><span><strong>Outro</strong><small>escolher abaixo</small></span></label></fieldset>
+      ${packages.map((item, index) => `<label class="choice-card"><input type="radio" name="package" value="${index}"${chosenPackage === String(index) ? ' checked' : ''}><span>${icon('timer')}<strong>${item.minutes} min</strong><small>${item.cents ? money(item.cents) : 'sem cobrança'}</small></span></label>`).join('')}
+      <label class="choice-card"><input type="radio" name="package" value="open"${chosenPackage === 'open' ? ' checked' : ''}><span>${icon('clock')}<strong>Em aberto</strong><small>${openRate ? 'R$ ?,?? · conta até sair' : 'conta até sair'}</small></span></label>
+      <label class="choice-card"><input type="radio" name="package" value="custom"${chosenPackage === 'custom' ? ' checked' : ''}><span>${icon('edit')}<strong>Outro</strong><small>tempo e valor</small></span></label></fieldset>
     <div class="field-pair play-custom"><label>Minutos <span class="optional">(se escolheu Outro)</span><input name="minutes" type="number" min="1" max="600" inputmode="numeric" value="${h(values.minutes)}"${invalid(view.error, 'minutes')}></label>
     <label>Valor <span class="optional">(vazio = sem cobrança)</span><span class="money-input"><span>R$</span><input name="price" inputmode="decimal" maxlength="10" placeholder="0,00" value="${h(values.price)}"${invalid(view.error, 'price')}></span></label></div>
+    <fieldset class="play-pay"><legend>Status do pagamento</legend>
+      <div class="play-pay-options"><label class="play-pay-option is-unpaid"><input type="radio" name="paid" value="0"${paidChoice !== '1' ? ' checked' : ''}><span>A pagar</span></label>
+      <label class="play-pay-option is-paid"><input type="radio" name="paid" value="1"${paidChoice === '1' ? ' checked' : ''}><span>$ Pago</span></label></div>
+      ${methodSelect(values.payment_method || '')}</fieldset>
     <button class="button button-primary button-block">${icon('timer')} Começar a contar</button>
-    <p class="muted small-note">Se o responsável ainda não chegou, comece a contar e toque no cartão para completar os dados depois. Os dados servem só para controlar o tempo e avisar o responsável.${user.role === 'admin' ? ' <a href="/crm/configuracoes#brincometro">Editar pacotes</a>' : ''}</p></form>`;
+    <p class="muted small-note">Se o responsável ainda não chegou, comece a contar e toque no nome no cartão para completar os dados depois.${isAdmin ? ' <a href="/crm/configuracoes#brincometro">Editar pacotes</a>' : ''}</p></form>`;
   const childLabel = (row: Row) => row.child_name ? String(row.child_name) : row.band ? `Pulseira ${row.band}` : 'Criança sem nome';
+  const payBadge = (row: Row) => row.paid ? `<span class="play-pay-badge is-paid">$ Pago${row.payment_method ? ` <small>${h(row.payment_method)}</small>` : ''}</span>` : `<span class="play-pay-badge is-unpaid">A pagar</span>`;
+  // Pago / A pagar (e a forma) enquanto não foi lançado no Financeiro.
+  const paymentForm = (row: Row) => row.finance_entry_id ? '' : `<form class="play-pay-form" method="post" action="/crm/brincometro/${h(row.id)}/pagamento">${dayField}
+    ${methodSelect(String(row.payment_method || ''))}<button class="button button-ghost small" name="paid" value="1">$ Marcar pago</button>${row.paid ? '<button class="button button-ghost small" name="paid" value="0">Voltar para A pagar</button>' : ''}</form>`;
+  // Excluir: só o administrador vê; pede uma segunda confirmação sem janela do navegador.
+  const deleteForm = (row: Row) => isAdmin && !row.finance_entry_id ? `<details class="play-delete"><summary>${icon('trash')} Excluir</summary>
+    <form method="post" action="/crm/brincometro/${h(row.id)}/excluir">${dayField}<p class="small-note">Excluir o registro de ${h(childLabel(row))}${Number(row.price_cents) ? ' (' + money(row.price_cents) + ')' : ''}? Use para testes ou erros.</p>
+    <button class="button button-danger small">${icon('trash')} Confirmar exclusão</button></form></details>` : '';
   const timer = (row: Row) => {
     const firstName = row.child_name ? String(row.child_name).split(/\s+/)[0] : 'a criança';
     const waText = `Oi${row.guardian_name ? ', ' + String(row.guardian_name).split(/\s+/)[0] : ''}! O tempo de ${firstName} na carretinha da Anima Kids Festa acabou. Pode vir buscar? 😊`;
     const paused = row.paused_at != null;
-    const missing = !row.child_name || !row.guardian_phone;
+    const openEnded = Boolean(row.open_ended);
+    const missing = !row.child_name;
     const edit = editing?.id === Number(row.id) ? editing : undefined;
-    const data = edit?.values ?? { child_name: row.child_name, guardian_name: row.guardian_name, guardian_phone: row.guardian_phone, band: row.band };
-    // Tocar no cartão abre a edição dos dados. Salvar não mexe no tempo.
+    const data = edit?.values ?? { child_name: row.child_name, guardian_name: row.guardian_name };
+    const minutes = Number(row.minutes);
+    // Centavos por minuto: no pacote, o preço dividido pelos minutos; Em aberto, o valor das Configurações.
+    const rate = openEnded ? openRate : minutes ? Number(row.price_cents) / minutes : 0;
     const editForm = `<details class="play-edit" data-play-edit${edit ? ' open' : ''}><summary>${icon('edit')} ${missing ? 'Completar dados' : 'Editar dados'}</summary>
-      <form class="fields" method="post" action="/crm/brincometro/${h(row.id)}/dados">${edit ? alert(edit.error.message!) : ''}
-      <div class="field-pair"><label>Nome da criança<input name="child_name" maxlength="80" autocomplete="off" value="${h(data.child_name)}"${invalid(edit?.error, 'child_name')}></label>
-      <label>Pulseira <span class="optional">(número ou cor)</span><input name="band" maxlength="20" autocomplete="off" value="${h(data.band)}"></label></div>
-      <div class="field-pair"><label>Responsável<input name="guardian_name" maxlength="80" autocomplete="off" value="${h(data.guardian_name)}"></label>
-      <label>WhatsApp do responsável<input name="guardian_phone" inputmode="tel" maxlength="20" autocomplete="off" value="${h(data.guardian_phone)}"${invalid(edit?.error, 'guardian_phone')}></label></div>
-      <button class="button button-primary small">${icon('check')} Salvar dados</button> <small class="muted">O tempo continua contando.</small></form></details>`;
-    const phoneEnd = row.guardian_phone ? ' · final ' + String(row.guardian_phone).slice(-4) : '';
-    return `<li class="play-card${paused ? ' is-paused' : ''}" data-play-timer data-ends="${h(Math.round(Number(row.ends_ms)))}"${paused ? ` data-paused="${h(Math.round(Number(row.paused_left)))}"` : ''} data-name="${h(childLabel(row))}">
-      <div class="play-time"><strong data-play-left>--:--</strong><small>${paused ? 'pausado · ' : ''}de ${h(row.minutes)} min</small></div>
-      <div class="play-main" data-play-open><strong>${h(childLabel(row))}</strong>${row.child_name && row.band ? ` <span class="tag">Pulseira ${h(row.band)}</span>` : ''}${missing ? ' <span class="tag tag-warn">Dados pendentes</span>' : ''}<small>${h(where(row))}${row.guardian_name ? ' · ' + h(row.guardian_name) : ''}${h(phoneEnd)}${Number(row.price_cents) ? ' · ' + money(row.price_cents) : ''}</small></div>
-      <div class="play-actions">${row.guardian_phone ? `<a class="icon-button small whats" href="${wa(row.guardian_phone)}?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener noreferrer" title="Avisar o responsável" aria-label="Avisar o responsável de ${h(childLabel(row))}">${icon('chat')}</a>` : ''}
-        <form method="post" action="/crm/brincometro/${h(row.id)}/${paused ? 'retomar' : 'pausar'}"><button class="button button-ghost small" aria-label="${paused ? 'Retomar' : 'Pausar'} o tempo de ${h(childLabel(row))}">${paused ? '▶ Retomar' : '❚❚ Pausar'}</button></form>
-        <form method="post" action="/crm/brincometro/${h(row.id)}/encerrar"><button class="button button-primary small">${icon('check')} Saiu</button></form></div>
-      <form class="play-extras" method="post" action="/crm/brincometro/${h(row.id)}/mais" aria-label="Mais tempo para ${h(childLabel(row))}"><span class="muted">Mais tempo:</span>${extras.map(minutes => `<button class="button button-ghost small" name="extra" value="${minutes}">+${minutes} min</button>`).join('')}</form>
-      ${editForm}</li>`;
+      <form class="fields play-sheet" method="post" action="/crm/brincometro/${h(row.id)}/dados"><strong class="play-finish-title">Dados de ${h(childLabel(row))}</strong>${edit ? alert(edit.error.message!) : ''}
+      <label>Nome da criança<input name="child_name" maxlength="80" autocomplete="off" value="${h(data.child_name)}"${invalid(edit?.error, 'child_name')}></label>
+      <label>Responsável<input name="guardian_name" maxlength="80" autocomplete="off" value="${h(data.guardian_name)}"></label>
+      <small class="muted">O tempo continua contando enquanto você edita.</small>
+      <div class="play-sheet-actions"><button type="button" class="button button-ghost small" data-play-close>Cancelar</button><button class="button button-primary small">${icon('check')} Salvar dados</button></div></form></details>`;
+    // Finalizar: resumo do tempo e do valor; com devolução, cobra só o proporcional ao que brincou.
+    const finish = `<details class="play-finish" data-play-finish><summary class="button button-primary small">${icon('check')} Finalizar</summary>
+      <form class="play-sheet" method="post" action="/crm/brincometro/${h(row.id)}/encerrar"><strong class="play-finish-title">Finalizar o tempo de ${h(childLabel(row))}?</strong>
+      <dl class="play-summary">${openEnded ? '<dt>Pacote</dt><dd>Em aberto</dd>' : `<dt>Tempo contratado</dt><dd>${minutes} min</dd>`}
+        <dt>Tempo utilizado</dt><dd data-play-used>--</dd>${openEnded ? '' : '<dt>Tempo restante</dt><dd data-play-rest>--</dd>'}
+        ${rate ? `${openEnded ? '' : `<dt>Valor do pacote</dt><dd>${money(row.price_cents)}</dd>`}<dt>${openEnded ? 'Valor a cobrar' : 'Valor proporcional usado'}</dt><dd data-play-value>--</dd>` : ''}</dl>
+      ${rate && !openEnded ? '<label class="check"><input type="checkbox" name="refund" value="1"> Houve devolução de dinheiro <small class="muted">(cobra só o proporcional)</small></label>' : ''}
+      <div class="play-sheet-actions"><button type="button" class="button button-ghost small" data-play-close>Cancelar</button><button class="button button-primary small">${icon('check')} Finalizar</button></div></form></details>`;
+    return `<li class="play-card${paused ? ' is-paused' : ''}${openEnded ? ' is-open' : ''}" data-play-timer data-ends="${h(Math.round(Number(row.ends_ms)))}" data-minutes="${h(minutes)}" data-rate="${h(rate)}"${openEnded ? ` data-open data-from="${h(Math.round(Number(row.counted_from_ms)))}"` : ''}${paused ? ` data-paused="${h(Math.round(Number(row.paused_left)))}" data-elapsed="${h(Math.round(Number(row.played) * 60))}"` : ''} data-name="${h(childLabel(row))}">
+      <div class="play-top">${payBadge(row)}
+        <form method="post" action="/crm/brincometro/${h(row.id)}/${paused ? 'retomar' : 'pausar'}"><button class="play-toggle${paused ? ' is-play' : ''}" aria-label="${paused ? 'Retomar' : 'Pausar'} o tempo de ${h(childLabel(row))}">${paused ? '▶' : '❚❚'}</button></form>
+        <details class="play-menu"><summary aria-label="Mais opções de ${h(childLabel(row))}">⋮</summary><div class="play-menu-panel">
+          <button type="button" class="play-menu-item" data-play-menu="edit">${icon('edit')} Editar dados</button>
+          <button type="button" class="play-menu-item" data-play-menu="finish">${icon('check')} Finalizar</button>
+          ${row.guardian_phone ? `<a class="play-menu-item" href="${wa(row.guardian_phone)}?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener noreferrer">${icon('chat')} Avisar responsável</a>` : ''}
+          ${paymentForm(row)}${deleteForm(row)}</div></details></div>
+      <div class="play-main" data-play-open><strong>${h(childLabel(row))}</strong>${missing ? '<span class="tag tag-warn">Dados pendentes</span>' : ''}<small>${h(where(row))}${row.guardian_name ? ' · ' + h(row.guardian_name) : ''}</small></div>
+      <div class="play-clock"><strong data-play-left>--:--</strong><small>${paused ? 'pausado · ' : ''}${openEnded ? 'em aberto' : `de ${h(minutes)} min`}</small></div>
+      <div class="play-money">${rate ? `<span data-play-money>--</span>` : '<span class="muted">sem cobrança</span>'}${!openEnded && Number(row.price_cents) ? `<strong>Total: ${money(row.price_cents)}</strong>` : ''}</div>
+      ${openEnded ? '' : `<form class="play-extras" method="post" action="/crm/brincometro/${h(row.id)}/mais" aria-label="Mais tempo para ${h(childLabel(row))}"><span class="muted">Mais:</span>${extras.map(item => `<button class="button button-ghost small" name="extra" value="${item}">+${item} min</button>`).join('')}</form>`}
+      ${finish}${editForm}</li>`;
   };
-  const history = done.length ? `<table class="table play-history"><thead><tr><th>Criança</th><th>Onde</th><th>Tempo</th><th>Valor</th></tr></thead><tbody>${done.map(row => `<tr><td>${h(childLabel(row))}${row.child_name && row.band ? ` <small class="muted">(${h(row.band)})</small>` : ''}</td><td>${h(where(row))}</td><td>${Math.round(Number(row.played))} de ${h(row.minutes)} min</td><td>${Number(row.price_cents) ? money(row.price_cents) + (row.finance_entry_id ? ' ' + icon('check') : '') : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Ninguém terminou de brincar ainda.</p>';
-  const launch = pending.length ? `<div class="play-launch">${pending.map(row => `<form method="post" action="/crm/brincometro/lancar"><input type="hidden" name="dia" value="${h(day)}"><input type="hidden" name="event" value="${h(row.opportunity_id ?? '')}">
-    <button class="button button-ghost small">${icon('wallet')} Lançar ${money(row.total)} no Financeiro</button> <small class="muted">${h(row.event_name ? 'Festa de ' + row.event_name : row.place || 'Avulso')} · ${h(row.children)} ${Number(row.children) === 1 ? 'criança' : 'crianças'}</small></form>`).join('')}</div>` : '';
+  const history = done.length ? `<div class="table-wrap"><table class="table play-history"><thead><tr><th>Criança</th><th>Onde</th><th>Tempo</th><th>Valor</th><th>Pagamento</th>${isAdmin ? '<th><span class="sr-only">Excluir</span></th>' : ''}</tr></thead><tbody>${done.map(row => `<tr${row.finance_entry_id ? '' : ' class="is-pending"'}><td>${h(childLabel(row))}${row.guardian_name ? ` <small class="muted">(${h(row.guardian_name)})</small>` : ''}</td><td>${h(where(row))}</td>
+    <td>${Math.round(Number(row.played))} ${row.open_ended ? 'min (em aberto)' : `de ${h(row.minutes)} min`}</td>
+    <td>${Number(row.price_cents) ? money(row.price_cents) : '—'}${Number(row.refunded_cents) ? ` <small class="muted">(devolvido ${money(row.refunded_cents)})</small>` : ''}</td>
+    <td>${Number(row.price_cents) ? (row.finance_entry_id ? `${icon('check')} Lançado${row.payment_method ? ' · ' + h(row.payment_method) : ''}` : `${payBadge(row)}<details class="play-row-pay"><summary>alterar</summary>${paymentForm(row)}</details>`) : '—'}</td>
+    ${isAdmin ? `<td>${deleteForm(row)}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Ninguém terminou de brincar ainda.</p>';
+  const launch = pending.length ? `<div class="play-launch"><p class="small-note muted">Confira a lista abaixo antes de lançar.${isAdmin ? ' Testes ou registros errados: use Excluir na linha.' : ' Testes ou registros errados: peça a um administrador para excluir.'} Só entra o que está marcado como Pago.</p>${pending.map(row => `<div class="play-launch-row">${Number(row.total) ? `<form method="post" action="/crm/brincometro/lancar">${dayField}<input type="hidden" name="event" value="${h(row.opportunity_id ?? '')}">
+    <button class="button button-ghost small">${icon('wallet')} Lançar ${money(row.total)} no Financeiro</button></form>` : ''}<small class="muted">${h(row.event_name ? 'Festa de ' + row.event_name : row.place || 'Avulso')} · ${h(row.children)} ${Number(row.children) === 1 ? 'criança paga' : 'crianças pagas'}${Number(row.unpaid) ? ` · <span class="text-warn">${h(row.unpaid)} a pagar (${money(row.unpaid_total)})</span>` : ''}</small></div>`).join('')}</div>` : '';
   const shift = (delta: number) => new Date(Date.parse(day + 'T12:00:00Z') + delta * 86_400_000).toISOString().slice(0, 10);
   return layout('Brincômetro', `${pageHead('Brincômetro', isToday ? 'Tempo de cada criança na carretinha. O celular apita e vibra quando o tempo acaba.' : 'Histórico de ' + date(day), `<form class="day-picker" method="get" action="/crm/brincometro"><a class="button button-ghost small" href="/crm/brincometro?dia=${shift(-1)}" aria-label="Dia anterior">‹</a><input type="date" name="dia" value="${h(day)}" data-autosubmit aria-label="Escolher o dia">${isToday ? '' : `<a class="button button-ghost small" href="/crm/brincometro?dia=${shift(1)}" aria-label="Próximo dia">›</a>`}</form>`)}
   ${view.message ? `<p class="notice" role="status">${h(view.message)}</p>` : ''}
-  <div class="stats">${statTile('green', 'timer', 'Brincando agora', String(open.length))}${statTile('sky', 'users', 'Crianças no dia', String(sessions.length))}${statTile('orange', 'wallet', 'Cobrado no dia', money(charged))}</div>
+  ${view.error && !isToday ? alert(view.error.message) : ''}
+  <nav class="play-tabs" aria-label="Seções do Brincômetro"><a href="#brincando">${icon('timer')} Painel${open.length ? ` <span class="count">${open.length}</span>` : ''}</a>${isToday ? `<a href="#nova">${icon('plus')} Nova criança</a>` : ''}<a href="#finalizados">${icon('check')} Finalizados${done.length ? ` <span class="count">${done.length}</span>` : ''}</a></nav>
+  <div class="stats play-stats">${statTile('green', 'timer', 'Brincando agora', String(open.length))}${statTile('sky', 'users', 'Crianças no dia', String(sessions.length))}${statTile('orange', 'wallet', 'Cobrado no dia', money(charged))}</div>
   <div class="play-grid">
-    <section class="panel"><header class="panel-head"><h2>${icon('timer')} Brincando agora ${open.length ? `<span class="count">${open.length}</span>` : ''}</h2>${open.length ? '<button class="button button-ghost small" type="button" data-play-sound>Testar som</button>' : ''}</header>
-      ${open.length ? `<ul class="play-list" data-play-list data-now="${Date.now()}">${open.map(timer).join('')}</ul>` : `<p class="empty-state">${icon('timer')} Nenhuma criança no cronômetro.</p>`}</section>
-    ${isToday ? `<section class="panel"><header class="panel-head"><h2>${icon('plus')} Nova criança</h2></header><div class="panel-body">${startForm}</div></section>` : ''}
+    <section class="panel" id="brincando"><header class="panel-head"><h2>${icon('timer')} Brincando agora ${open.length ? `<span class="count">${open.length}</span>` : ''}</h2>${open.length ? '<button class="button button-ghost small" type="button" data-play-sound>Testar som</button>' : ''}</header>
+      ${open.length ? `<ul class="play-list" data-play-list data-now="${Date.now()}">${open.map(timer).join('')}</ul>` : `<p class="empty-state">${icon('timer')} Nenhuma criança no cronômetro.${isToday ? ' <a href="#nova">Adicionar a primeira</a>' : ''}</p>`}</section>
+    ${isToday ? `<section class="panel" id="nova"><header class="panel-head"><h2>${icon('plus')} Nova criança</h2></header><div class="panel-body">${startForm}</div></section>` : ''}
   </div>
-  <section class="panel"><header class="panel-head"><h2>${icon('list')} Já brincaram</h2></header><div class="panel-body">${launch}${history}</div></section>`, user);
+  <section class="panel" id="finalizados"><header class="panel-head"><h2>${icon('check')} Finalizados</h2><span class="muted">Cobrado no dia: <strong>${money(charged)}</strong></span></header><div class="panel-body">${launch}${history}</div></section>
+  ${isToday ? `<a class="play-fab" href="#nova" aria-label="Nova criança">${icon('plus')}</a>` : ''}`, user);
 }
 
 /** CRM > Página inicial: todos os textos do site, depoimentos, perguntas e galeria de fotos. */
