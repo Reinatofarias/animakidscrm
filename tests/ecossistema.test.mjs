@@ -222,19 +222,24 @@ test('ecossistema: brincômetro com tempo, aviso, cobrança e lançamento no Fin
   const party = await one("SELECT id FROM opportunities WHERE contact_name='Helena Dias'");
   let page = await text('/crm/brincometro', user);
   assert.match(page, /Festa de Helena Dias/);
-  assert.match(page, /15 min[\s\S]*R\$\s10,00/);
+  assert.match(page, /15 min[\s\S]*R\$\s10,00[\s\S]*Em aberto/);
+  // Cadastro enxuto: sem local, sem WhatsApp e sem pulseira; com Pago / A pagar.
+  const start = page.slice(page.indexOf('play-start'), page.indexOf('</form>', page.indexOf('play-start')));
+  assert.doesNotMatch(start, /name="(place|guardian_phone|band)"/);
+  assert.match(start, /name="paid" value="0"[\s\S]*name="paid" value="1"[\s\S]*name="payment_method"/);
   // Sem dados, começa a contar (o responsável ainda não chegou); o cartão fica com dados pendentes.
-  assert.equal((await post('/crm/brincometro/iniciar', { band: '7', package: '0' }, user)).status, 303);
-  const pending = await one("SELECT id, ends_at FROM play_sessions WHERE band='7'");
-  assert.match(await text('/crm/brincometro', user), /Pulseira 7[\s\S]*Dados pendentes[\s\S]*Completar dados/);
+  assert.equal((await post('/crm/brincometro/iniciar', { package: '0' }, user)).status, 303);
+  const pending = await one("SELECT id, ends_at, paid FROM play_sessions WHERE child_name=''");
+  assert.equal(pending.paid, false);
+  assert.match(await text('/crm/brincometro', user), /Criança sem nome[\s\S]*Dados pendentes[\s\S]*Completar dados/);
   // Completa os dados com o tempo correndo: o horário de término não muda.
-  assert.equal((await post(`/crm/brincometro/${pending.id}/dados`, { child_name: 'Ana Júlia', guardian_name: 'Paula', guardian_phone: '(69) 98888-1234', band: '7' }, user)).status, 303);
-  const completed = await one('SELECT child_name, guardian_phone, ends_at FROM play_sessions WHERE id=' + pending.id);
+  assert.equal((await post(`/crm/brincometro/${pending.id}/dados`, { child_name: 'Ana Júlia', guardian_name: 'Paula' }, user)).status, 303);
+  const completed = await one('SELECT child_name, guardian_name, ends_at FROM play_sessions WHERE id=' + pending.id);
   assert.equal(completed.child_name, 'Ana Júlia');
-  assert.equal(completed.guardian_phone, '5569988881234');
+  assert.equal(completed.guardian_name, 'Paula');
   assert.equal(completed.ends_at.getTime(), pending.ends_at.getTime());
-  // Telefone inválido na edição: volta com o cartão aberto e o erro.
-  const badEdit = await post(`/crm/brincometro/${pending.id}/dados`, { child_name: 'Ana Júlia', guardian_phone: '123' }, user);
+  // Nome inválido na edição: volta com o cartão aberto e o erro.
+  const badEdit = await post(`/crm/brincometro/${pending.id}/dados`, { child_name: 'A' }, user);
   assert.equal(badEdit.status, 422);
   assert.match(await badEdit.text(), /play-edit" data-play-edit open/);
   // Pausa: congela o tempo; retomar empurra o término pelo tempo parado.
@@ -242,7 +247,7 @@ test('ecossistema: brincômetro com tempo, aviso, cobrança e lançamento no Fin
   assert.equal((await post(`/crm/brincometro/${pending.id}/pausar`, {}, user)).status, 303);
   assert.equal((await post(`/crm/brincometro/${pending.id}/pausar`, {}, user)).status, 303); // dois toques: pausa uma vez só
   page = await text('/crm/brincometro', user);
-  assert.match(page, /is-paused" data-play-timer data-ends="\d+" data-paused="(59\d|600)"/);
+  assert.match(page, /is-paused" data-play-timer data-ends="\d+" data-minutes="15" data-rate="[\d.]+" data-paused="(59\d|600)"/);
   assert.match(page, /Retomar/);
   // Acréscimo com a criança pausada soma ao tempo que faltava.
   assert.equal((await post(`/crm/brincometro/${pending.id}/mais`, { extra: '15' }, user)).status, 303);
@@ -265,33 +270,75 @@ test('ecossistema: brincômetro com tempo, aviso, cobrança e lançamento no Fin
   assert.equal(ended.played, 5);
   assert.match(await text('/crm/brincometro', user), /Ana Júlia[\s\S]*<td>5 de 30 min/);
   await one('DELETE FROM play_sessions WHERE id=$1 RETURNING id', [pending.id]);
-  // Festa fechada: só controla o tempo (Outro, sem valor).
-  assert.equal((await post('/crm/brincometro/iniciar', { event: String(party.id), child_name: 'Theo', band: '12', package: 'custom', minutes: '20' }, user)).status, 303);
-  // Avulso na praça com pacote cobrado.
-  assert.equal((await post('/crm/brincometro/iniciar', { place: 'Praça da Matriz', child_name: 'Maria Clara', guardian_name: 'Joana', guardian_phone: '(69) 99999-8888', package: '0' }, user)).status, 303);
-  const maria = await one("SELECT id, minutes, price_cents, ends_at > now() AS running FROM play_sessions WHERE child_name='Maria Clara'");
-  assert.equal(maria.minutes, 15);
-  assert.equal(Number(maria.price_cents), 1000);
-  assert.ok(maria.running);
+
+  // Tempo excedido: contratou 15, brincou 17 (2 a mais) e pediu +15 → 32 min no total, e os 15 novos contam a partir de agora.
+  assert.equal((await post('/crm/brincometro/iniciar', { child_name: 'Bento', package: '0', paid: '1', payment_method: 'Pix' }, user)).status, 303);
+  const bento = await one("SELECT id FROM play_sessions WHERE child_name='Bento'");
+  await one("UPDATE play_sessions SET started_at=now() - interval '17 minutes', ends_at=now() - interval '2 minutes' WHERE id=$1 RETURNING id", [bento.id]);
+  assert.equal((await post(`/crm/brincometro/${bento.id}/mais`, { extra: '15' }, user)).status, 303);
+  const overtime = await one('SELECT minutes, price_cents, round(extract(epoch FROM ends_at - now()))::int AS left FROM play_sessions WHERE id=' + bento.id);
+  assert.equal(overtime.minutes, 32);
+  assert.equal(Number(overtime.price_cents), 2000);
+  assert.ok(overtime.left >= 895 && overtime.left <= 900, String(overtime.left));
+  assert.equal((await post(`/crm/brincometro/${bento.id}/encerrar`, {}, user)).status, 303);
+
+  // Em aberto: conta do zero até sair; minutos e valor (proporcional ao 1º pacote: R$ 10,00 / 15 min) calculados no Finalizar.
+  assert.equal((await post('/crm/brincometro/iniciar', { child_name: 'Caio', package: 'open', paid: '1', payment_method: 'Dinheiro' }, user)).status, 303);
+  const caio = await one("SELECT id, open_ended, payment_method FROM play_sessions WHERE child_name='Caio'");
+  assert.ok(caio.open_ended);
+  assert.equal(caio.payment_method, 'Dinheiro');
   page = await text('/crm/brincometro', user);
-  assert.match(page, /data-play-timer/);
-  assert.match(page, /Pulseira 12/);
-  assert.match(page, /wa\.me\/5569999998888\?text=/);
-  // Mais tempo cobra mais um pacote; encerrar tira da lista.
-  assert.equal((await post(`/crm/brincometro/${maria.id}/mais`, { extra: '15' }, user)).status, 303);
-  const extended = await one('SELECT minutes, price_cents FROM play_sessions WHERE id=' + maria.id);
-  assert.equal(extended.minutes, 30);
-  assert.equal(Number(extended.price_cents), 2000);
-  assert.equal((await post(`/crm/brincometro/${maria.id}/encerrar`, {}, user)).status, 303);
+  assert.match(page, /is-open" data-play-timer[^>]*data-open data-from="\d+"/);
+  assert.equal((await post(`/crm/brincometro/${caio.id}/mais`, { extra: '15' }, user)).status, 422);
+  await one("UPDATE play_sessions SET started_at=now() - interval '12 minutes 30 seconds' WHERE id=$1 RETURNING id", [caio.id]);
+  assert.equal((await post(`/crm/brincometro/${caio.id}/encerrar`, {}, user)).status, 303);
+  const caioEnd = await one('SELECT minutes, price_cents FROM play_sessions WHERE id=' + caio.id);
+  assert.equal(caioEnd.minutes, 13);
+  assert.equal(Number(caioEnd.price_cents), 867);
+  assert.match(await text('/crm/brincometro', user), /Caio[\s\S]*13 min \(em aberto\)/);
+
+  // Saiu antes com devolução: pagou R$ 10,00 por 15 min, brincou 6 → cobra R$ 4,00 e registra R$ 6,00 devolvidos.
+  assert.equal((await post('/crm/brincometro/iniciar', { event: String(party.id), child_name: 'Duda', package: '0', paid: '1', payment_method: 'Pix' }, user)).status, 303);
+  const duda = await one("SELECT id FROM play_sessions WHERE child_name='Duda'");
+  await one("UPDATE play_sessions SET started_at=now() - interval '6 minutes', ends_at=now() + interval '9 minutes' WHERE id=$1 RETURNING id", [duda.id]);
+  assert.match(await text('/crm/brincometro', user), /Houve devolução de dinheiro/);
+  assert.equal((await post(`/crm/brincometro/${duda.id}/encerrar`, { refund: '1' }, user)).status, 303);
+  const dudaEnd = await one('SELECT price_cents, refunded_cents FROM play_sessions WHERE id=' + duda.id);
+  assert.equal(Number(dudaEnd.price_cents), 400);
+  assert.equal(Number(dudaEnd.refunded_cents), 600);
+
+  // Teste lançado por engano (como o "Auran"): o atendente não vê nem consegue excluir; o administrador exclui antes de lançar.
+  assert.equal((await post('/crm/brincometro/iniciar', { child_name: 'Auran', package: '0', paid: '1', payment_method: 'Pix' }, user)).status, 303);
+  const auran = await one("SELECT id FROM play_sessions WHERE child_name='Auran'");
+  assert.equal((await post(`/crm/brincometro/${auran.id}/encerrar`, {}, user)).status, 303);
+  assert.doesNotMatch(await text('/crm/brincometro', user), /\/excluir"/);
+  assert.equal((await post(`/crm/brincometro/${auran.id}/excluir`, { dia: today }, user)).status, 403);
+  assert.match(await text('/crm/brincometro', admin), new RegExp(`/crm/brincometro/${auran.id}/excluir"`));
+  assert.equal((await post(`/crm/brincometro/${auran.id}/excluir`, { dia: today }, admin)).status, 303);
+  assert.equal(await one('SELECT id FROM play_sessions WHERE id=' + auran.id), undefined);
+
+  // A pagar fica fora do lançamento até ser marcado como pago.
+  assert.equal((await post('/crm/brincometro/iniciar', { child_name: 'Eva', package: '0' }, user)).status, 303);
+  const eva = await one("SELECT id FROM play_sessions WHERE child_name='Eva'");
+  assert.equal((await post(`/crm/brincometro/${eva.id}/encerrar`, {}, user)).status, 303);
   page = await text('/crm/brincometro', user);
-  assert.match(page, /Já brincaram[\s\S]*Maria Clara/);
-  assert.match(page, /Lançar R\$\s20,00 no Financeiro/);
-  // Lança uma vez só.
+  // Avulso: Bento (Pix, R$ 20,00) + Caio (Dinheiro, R$ 8,67) pagos; Eva (R$ 10,00) a pagar.
+  assert.match(page, /Lançar R\$\s28,67 no Financeiro[\s\S]*1 a pagar \(R\$\s10,00\)/);
+  assert.equal((await post(`/crm/brincometro/${eva.id}/pagamento`, { dia: today, paid: '1', payment_method: 'Cartão' }, user)).status, 303);
+  assert.match(await text('/crm/brincometro', user), /Lançar R\$\s38,67 no Financeiro/);
+  // Lança uma vez só, um lançamento por forma de pagamento.
   assert.equal((await post('/crm/brincometro/lancar', { dia: today, event: '' }, user)).status, 303);
   assert.equal((await post('/crm/brincometro/lancar', { dia: today, event: '' }, user)).status, 303);
-  const entries = await one("SELECT count(*)::int AS total, sum(amount_cents)::int AS amount FROM finance_entries WHERE description LIKE 'Brincômetro%'");
-  assert.equal(entries.total, 1);
-  assert.equal(entries.amount, 2000);
+  const entries = await one("SELECT count(*)::int AS total, sum(amount_cents)::int AS amount, string_agg(method, ',' ORDER BY method) AS methods FROM finance_entries WHERE description LIKE 'Brincômetro%' AND opportunity_id IS NULL");
+  assert.equal(entries.total, 3);
+  assert.equal(entries.amount, 3867);
+  assert.equal(entries.methods, 'Cartão,Dinheiro,Pix');
+  // Depois de lançado: não exclui nem muda o pagamento.
+  assert.equal((await post(`/crm/brincometro/${bento.id}/excluir`, { dia: today }, admin)).status, 422);
+  assert.equal((await post(`/crm/brincometro/${bento.id}/pagamento`, { dia: today, paid: '0' }, user)).status, 422);
+  // Festa da Helena: lança separado.
+  assert.match(await text('/crm/brincometro', user), /Lançar R\$\s4,00 no Financeiro/);
+  assert.equal((await post('/crm/brincometro/lancar', { dia: today, event: String(party.id) }, user)).status, 303);
   assert.doesNotMatch(await text('/crm/brincometro', user), /Lançar R\$/);
 });
 

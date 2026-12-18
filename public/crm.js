@@ -372,15 +372,31 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
   document.querySelector('[data-play-sound]')?.addEventListener('click', beep);
   const title = document.title;
   const pad = n => String(n).padStart(2, '0');
+  const clock = seconds => { const abs = Math.abs(seconds); const hours = Math.floor(abs / 3600); return (seconds < 0 ? '+' : '') + (hours ? hours + ':' : '') + pad(Math.floor(abs / 60) % (hours ? 60 : 1000)) + ':' + pad(abs % 60); };
+  const span = seconds => { const s = Math.max(0, seconds); return Math.floor(s / 60) + 'm ' + pad(s % 60) + 's'; };
+  const brl = cents => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const set = (card, selector, text) => { const el = card.querySelector(selector); if (el) el.textContent = text; };
   const tick = () => {
     const now = Date.now() + offset;
     let over = 0;
     list.querySelectorAll('[data-play-timer]').forEach(card => {
-      // Pausado: mostra o tempo que faltava quando parou, sem apitar. Correndo: calcula pelo horário de término.
+      // Pausado: mostra o tempo congelado, sem apitar. Correndo: calcula pelo horário de término (ou de início, no Em aberto).
       const paused = card.dataset.paused !== undefined;
+      const rate = Number(card.dataset.rate) / 60; // centavos por segundo
+      if (card.dataset.open !== undefined) {
+        const elapsed = paused ? Number(card.dataset.elapsed) : Math.max(0, Math.round((now - Number(card.dataset.from)) / 1000));
+        card.querySelector('[data-play-left]').textContent = clock(elapsed);
+        set(card, '[data-play-used]', span(elapsed));
+        if (rate) { set(card, '[data-play-money]', brl(Math.round(Math.ceil(elapsed / 60) * rate * 60))); set(card, '[data-play-value]', brl(Math.round(Math.ceil(elapsed / 60) * rate * 60))); }
+        return;
+      }
       const left = paused ? Number(card.dataset.paused) : Math.round((Number(card.dataset.ends) - now) / 1000);
-      const abs = Math.abs(left);
-      card.querySelector('[data-play-left]').textContent = (left < 0 ? '+' : '') + pad(Math.floor(abs / 60)) + ':' + pad(abs % 60);
+      const total = Number(card.dataset.minutes) * 60;
+      const used = Math.max(0, total - left);
+      card.querySelector('[data-play-left]').textContent = clock(left);
+      set(card, '[data-play-used]', span(used));
+      set(card, '[data-play-rest]', left > 0 ? span(left) : 'acabou');
+      if (rate) { const value = brl(Math.round(Math.min(used, total) * rate)); set(card, '[data-play-money]', value + ' usado'); set(card, '[data-play-value]', value); }
       card.classList.toggle('is-ending', !paused && left > 0 && left <= 120);
       if (paused) return;
       if (left <= 0) {
@@ -397,6 +413,26 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
   };
   tick();
   setInterval(tick, 1000);
+  // Menu ⋮: Editar dados e Finalizar abrem a parte certa do cartão.
+  list.addEventListener('click', event => {
+    const item = event.target.closest('[data-play-menu]');
+    if (!item) return;
+    const card = item.closest('[data-play-timer]');
+    const target = card.querySelector(item.dataset.playMenu === 'edit' ? '[data-play-edit]' : '[data-play-finish]');
+    item.closest('details').open = false;
+    if (target) { target.open = true; target.scrollIntoView({ block: 'nearest' }); target.querySelector('input:not([type=checkbox]), button')?.focus(); }
+  });
+  // Fecha o menu ⋮ ao tocar fora dele.
+  document.addEventListener('click', event => {
+    list.querySelectorAll('.play-menu[open]').forEach(menu => { if (!menu.contains(event.target)) menu.open = false; });
+  });
+  // Cancelar (ou tocar no fundo escuro) fecha a janela de Finalizar ou de Editar dados.
+  list.addEventListener('click', event => {
+    const close = event.target.closest('[data-play-close]');
+    const sheet = event.target.closest('[data-play-finish], [data-play-edit]');
+    if (close) { close.closest('details').open = false; return; }
+    if (sheet && sheet.open && !event.target.closest('.play-sheet, summary')) sheet.open = false;
+  });
   // Tocar no nome da criança abre a edição dos dados do cartão.
   list.addEventListener('click', event => {
     const main = event.target.closest('[data-play-open]');
@@ -408,7 +444,7 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
   setInterval(() => {
     const active = document.activeElement;
     if (active && ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName)) return;
-    if (list.querySelector('[data-play-edit][open]')) return;
+    if (list.querySelector('[data-play-edit][open], [data-play-finish][open], .play-menu[open]')) return;
     location.reload();
   }, 60000);
 })();
