@@ -37,6 +37,16 @@ function html(res: ServerResponse, body: string, status = 200) {
 function redirect(res: ServerResponse, location: string, status = 303) {
   res.writeHead(status, { Location: location }).end();
 }
+/**
+ * Conversa aberta pela equipe: no Android, vai direto para o WhatsApp Business (o número da empresa), e não para o pessoal.
+ * Sem o Business instalado, ou em outro aparelho, abre o link comum. Os links das telas seguem a mesma regra em public/crm.js.
+ */
+function teamWhatsapp(req: IncomingMessage, link: string) {
+  if (!/Android/i.test(req.headers['user-agent'] || '')) return link;
+  const url = new URL(link);
+  const text = url.searchParams.get('text');
+  return `intent://send?phone=${url.pathname.slice(1)}${text ? '&text=' + encodeURIComponent(text) : ''}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${encodeURIComponent(link)};end`;
+}
 function httpError(status: number, message: string) {
   return Object.assign(new Error(message), { status });
 }
@@ -226,7 +236,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self' https://wa.me https://api.whatsapp.com; frame-ancestors 'none'; base-uri 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; manifest-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self' https://wa.me https://api.whatsapp.com" + (/^\/crm(?:\/|$)/.test(url.pathname) ? ' intent:' : '') + "; frame-ancestors 'none'; base-uri 'none'");
   // Em produção, o endereço *.vercel.app leva para o domínio oficial (PUBLIC_URL).
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
   if (config.publicUrl && process.env.VERCEL_ENV === 'production' && host.endsWith('.vercel.app') && host !== config.publicUrl.host && ['GET', 'HEAD'].includes(method || '')) {
@@ -766,7 +776,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
         const alert = (await openBirthdayAlerts(today)).find(item => Number(item.id) === Number(alertDone[1]));
         if (!alert || (await revokedContacts()).has(Number(alert.contact_id))) return redirect(res, '/crm/aniversarios');
         await closeBirthdayAlert(Number(alert.id), user.id);
-        return redirect(res, birthdayUrl(alert));
+        return redirect(res, teamWhatsapp(req, birthdayUrl(alert)));
       }
       await closeBirthdayAlert(Number(alertDone[1]), user.id);
       return redirect(res, fields.back === '/crm/aniversarios' ? '/crm/aniversarios' : '/crm#aniversarios');
@@ -793,7 +803,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       const settings = await getSettings();
       const code = lead.contact_id ? await ensureReferralCode(Number(lead.contact_id)) : '';
       const message = leadMessages(lead, user, settings, { referral: code ? (config.publicUrl?.origin || originOf(req)) + '/i/' + code : '' }).find(item => item.key === 'after')!;
-      return redirect(res, message.url.replace(/&amp;/g, '&'));
+      return redirect(res, teamWhatsapp(req, message.url.replace(/&amp;/g, '&')));
     }
     const whatsapp = path.match(/^\/crm\/clientes\/([1-9][0-9]{0,14})\/whatsapp$/);
     if (whatsapp && method === 'POST') {

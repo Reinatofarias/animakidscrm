@@ -166,6 +166,16 @@ test('ecossistema: pós-festa, indicação e aniversários em lote', { timeout: 
   assert.match(open.headers.get('location'), /^https:\/\/wa\.me\/5569999995555\?text=/);
   queue = await text('/crm/aniversarios', admin);
   assert.doesNotMatch(queue, /\/crm\/aniversarios\/\d+\/enviar/);
+
+  // No Android, o CRM abre direto no WhatsApp Business (e não no pessoal). Sem o Business, cai no link comum.
+  const android = { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 Chrome/140.0.0.0 Mobile Safari/537.36' };
+  const business = (await post(`/crm/oportunidades/${party.id}/posfesta`, {}, admin, android)).headers.get('location');
+  assert.match(business, /^intent:\/\/send\?phone=5569999995555&text=[^#]+#Intent;scheme=whatsapp;package=com\.whatsapp\.w4b;S\.browser_fallback_url=https%3A%2F%2Fwa\.me%2F5569999995555/);
+  assert.match(decodeURIComponent(business), /g\.page\/r\/anima\/review/);
+  // A segurança da página libera esse endereço só no CRM; o cliente, no site, continua usando o WhatsApp dele.
+  const policy = async (path, cookie) => (await request(path, { headers: cookie ? { Cookie: cookie } : {} })).headers.get('content-security-policy');
+  assert.match(await policy('/crm', admin), /form-action [^;]*intent:/);
+  assert.doesNotMatch(await policy('/orcamento'), /intent:/);
 });
 
 test('ecossistema: página inicial editável, galeria, custo por canal e fechamento do mês', { timeout: 30000 }, async t => {
