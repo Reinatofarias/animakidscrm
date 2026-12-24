@@ -472,3 +472,12 @@ document.addEventListener('click', event => {
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') document.querySelectorAll('details.quick-create[open], details.user-menu[open]').forEach(menu => menu.removeAttribute('open'));
 });
+
+// Android: as conversas do CRM abrem direto no WhatsApp Business (o número da empresa), e não no pessoal.
+// Sem o Business instalado, abre o link comum. Os envios por formulário seguem a mesma regra em src/app.ts (teamWhatsapp).
+if (/Android/i.test(navigator.userAgent)) document.querySelectorAll('a[href^="https://wa.me/"]').forEach(link => {
+  const url = new URL(link.href);
+  const text = url.searchParams.get('text');
+  link.href = `intent://send?phone=${url.pathname.slice(1)}${text ? '&text=' + encodeURIComponent(text) : ''}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${encodeURIComponent(url.href)};end`;
+  link.removeAttribute('target');
+});
