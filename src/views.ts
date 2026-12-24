@@ -7,6 +7,7 @@ import type { User } from './auth.ts';
 import { db, json } from './db.ts';
 import type { Row } from './db.ts';
 import { birthdayLabel, choiceTypes, defaultSlug, fixedSlugs, formKinds, textDefaults, formOptions, pagePath, questionTypes, signupDefaults, textsOf, themes } from './forms.ts';
+import { billedMinutes } from './brincometro.ts';
 import { maxChildren, whatsappStatus } from './signup.ts';
 import type { CaptureForm, Question } from './forms.ts';
 import { channels, linkPath, listLinks, sourceReport } from './links.ts';
@@ -1386,7 +1387,7 @@ export function playPage(user: User, view: PlayView) {
         ${rate ? `${openEnded ? '' : `<dt>Valor do pacote</dt><dd>${money(row.price_cents)}</dd>`}<dt>${openEnded ? 'Valor a cobrar' : 'Valor proporcional usado'}</dt><dd data-play-value>--</dd>` : ''}</dl>
       ${rate && !openEnded ? '<label class="check"><input type="checkbox" name="refund" value="1"> Houve devolução de dinheiro <small class="muted">(cobra só o proporcional)</small></label>' : ''}
       <div class="play-sheet-actions"><button type="button" class="button button-ghost small" data-play-close>Cancelar</button><button class="button button-primary small">${icon('check')} Finalizar</button></div></form></details>`;
-    return `<li class="play-card${paused ? ' is-paused' : ''}${openEnded ? ' is-open' : ''}" data-play-timer data-ends="${h(Math.round(Number(row.ends_ms)))}" data-minutes="${h(minutes)}" data-rate="${h(rate)}"${openEnded ? ` data-open data-from="${h(Math.round(Number(row.counted_from_ms)))}"` : ''}${paused ? ` data-paused="${h(Math.round(Number(row.paused_left)))}" data-elapsed="${h(Math.round(Number(row.played) * 60))}"` : ''} data-name="${h(childLabel(row))}">
+    return `<li class="play-card${paused ? ' is-paused' : ''}${openEnded ? ' is-open' : ''}" data-play-timer data-ends="${h(Math.round(Number(row.ends_ms)))}" data-minutes="${h(minutes)}" data-rate="${h(rate)}"${openEnded ? ' data-open' : ''} data-from="${h(Math.round(Number(row.counted_from_ms)))}"${paused ? ` data-paused="${h(Math.round(Number(row.paused_left)))}" data-elapsed="${h(Math.floor(Number(row.played) * 60))}"` : ''} data-name="${h(childLabel(row))}">
       <div class="play-top">${payBadge(row)}
         <form method="post" action="/crm/brincometro/${h(row.id)}/${paused ? 'retomar' : 'pausar'}"><button class="play-toggle${paused ? ' is-play' : ''}" aria-label="${paused ? 'Retomar' : 'Pausar'} o tempo de ${h(childLabel(row))}">${paused ? '▶' : '❚❚'}</button></form>
         <details class="play-menu"><summary aria-label="Mais opções de ${h(childLabel(row))}">⋮</summary><div class="play-menu-panel">
@@ -1401,7 +1402,7 @@ export function playPage(user: User, view: PlayView) {
       ${finish}${editForm}</li>`;
   };
   const history = done.length ? `<div class="table-wrap"><table class="table play-history"><thead><tr><th>Criança</th><th>Onde</th><th>Tempo</th><th>Valor</th><th>Pagamento</th>${isAdmin ? '<th><span class="sr-only">Excluir</span></th>' : ''}</tr></thead><tbody>${done.map(row => `<tr${row.finance_entry_id ? '' : ' class="is-pending"'}><td>${h(childLabel(row))}${row.guardian_name ? ` <small class="muted">(${h(row.guardian_name)})</small>` : ''}</td><td>${h(where(row))}</td>
-    <td>${Math.round(Number(row.played))} ${row.open_ended ? 'min (em aberto)' : `de ${h(row.minutes)} min`}</td>
+    <td>${row.open_ended ? h(row.minutes) : billedMinutes(Number(row.played) * 60)} ${row.open_ended ? 'min (em aberto)' : `de ${h(row.minutes)} min`}</td>
     <td>${Number(row.price_cents) ? money(row.price_cents) : '—'}${Number(row.refunded_cents) ? ` <small class="muted">(devolvido ${money(row.refunded_cents)})</small>` : ''}</td>
     <td>${Number(row.price_cents) ? (row.finance_entry_id ? `${icon('check')} Lançado${row.payment_method ? ' · ' + h(row.payment_method) : ''}` : `${payBadge(row)}<details class="play-row-pay"><summary>alterar</summary>${paymentForm(row)}</details>`) : '—'}</td>
     ${isAdmin ? `<td>${deleteForm(row)}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Ninguém terminou de brincar ainda.</p>';

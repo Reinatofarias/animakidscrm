@@ -247,7 +247,7 @@ test('ecossistema: brincômetro com tempo, aviso, cobrança e lançamento no Fin
   assert.equal((await post(`/crm/brincometro/${pending.id}/pausar`, {}, user)).status, 303);
   assert.equal((await post(`/crm/brincometro/${pending.id}/pausar`, {}, user)).status, 303); // dois toques: pausa uma vez só
   page = await text('/crm/brincometro', user);
-  assert.match(page, /is-paused" data-play-timer data-ends="\d+" data-minutes="15" data-rate="[\d.]+" data-paused="(59\d|600)"/);
+  assert.match(page, /is-paused" data-play-timer data-ends="\d+" data-minutes="15" data-rate="[\d.]+"[^>]* data-paused="(59\d|600)"/);
   assert.match(page, /Retomar/);
   // Acréscimo com a criança pausada soma ao tempo que faltava.
   assert.equal((await post(`/crm/brincometro/${pending.id}/mais`, { extra: '15' }, user)).status, 303);
@@ -290,12 +290,33 @@ test('ecossistema: brincômetro com tempo, aviso, cobrança e lançamento no Fin
   page = await text('/crm/brincometro', user);
   assert.match(page, /is-open" data-play-timer[^>]*data-open data-from="\d+"/);
   assert.equal((await post(`/crm/brincometro/${caio.id}/mais`, { extra: '15' }, user)).status, 422);
-  await one("UPDATE play_sessions SET started_at=now() - interval '12 minutes 30 seconds' WHERE id=$1 RETURNING id", [caio.id]);
+  await one("UPDATE play_sessions SET started_at=now() - interval '12 minutes 35 seconds' WHERE id=$1 RETURNING id", [caio.id]);
   assert.equal((await post(`/crm/brincometro/${caio.id}/encerrar`, {}, user)).status, 303);
   const caioEnd = await one('SELECT minutes, price_cents FROM play_sessions WHERE id=' + caio.id);
   assert.equal(caioEnd.minutes, 13);
   assert.equal(Number(caioEnd.price_cents), 867);
   assert.match(await text('/crm/brincometro', user), /Caio[\s\S]*13 min \(em aberto\)/);
+
+  // Regra dos 35 segundos: até 34 s fica no minuto atual; a partir de 35 s cobra o próximo. Aqui, R$ 1,00 por minuto.
+  const { play_packages } = (await one("SELECT coalesce((SELECT value #>> '{}' FROM settings WHERE key='play_packages'), '15 | 10,00\n30 | 18,00\n60 | 30,00') AS play_packages"));
+  assert.equal((await post('/crm/configuracoes', { play_packages: '15 | 15,00' }, admin)).status, 303);
+  const leave = async (values, played, ending = {}) => {
+    assert.equal((await post('/crm/brincometro/iniciar', { child_name: 'Regra', ...values }, user)).status, 303);
+    const { id } = await one("SELECT id FROM play_sessions WHERE child_name='Regra'");
+    await one(`UPDATE play_sessions SET started_at=now() - interval '${played}', ends_at=ends_at - interval '${played}' WHERE id=${id} RETURNING id`);
+    assert.equal((await post(`/crm/brincometro/${id}/encerrar`, ending, user)).status, 303);
+    const shown = (await text('/crm/brincometro', user)).match(/Regra[\s\S]*?<td>(\d+) (?:min|de)/)[1];
+    const row = await one(`DELETE FROM play_sessions WHERE id=${id} RETURNING minutes, price_cents, refunded_cents`);
+    return [row.minutes, Number(row.price_cents), Number(row.refunded_cents), Number(shown)];
+  };
+  for (const [played, minutes] of [['10 minutes', 10], ['10 minutes 10 seconds', 10], ['10 minutes 34 seconds', 10], ['10 minutes 35 seconds', 11], ['10 minutes 59 seconds', 11], ['5 seconds', 1]]) {
+    assert.deepEqual(await leave({ package: 'open' }, played), [minutes, minutes * 100, 0, minutes], 'em aberto ' + played);
+  }
+  // Pacote com devolução: mesma regra. Sem devolução: cobra o pacote inteiro.
+  assert.deepEqual(await leave({ package: '0' }, '10 minutes 34 seconds', { refund: '1' }), [15, 1000, 500, 10]);
+  assert.deepEqual(await leave({ package: '0' }, '10 minutes 35 seconds', { refund: '1' }), [15, 1100, 400, 11]);
+  assert.deepEqual(await leave({ package: '0' }, '10 minutes 35 seconds'), [15, 1500, 0, 11]);
+  assert.equal((await post('/crm/configuracoes', { play_packages }, admin)).status, 303);
 
   // Saiu antes com devolução: pagou R$ 10,00 por 15 min, brincou 6 → cobra R$ 4,00 e registra R$ 6,00 devolvidos.
   assert.equal((await post('/crm/brincometro/iniciar', { event: String(party.id), child_name: 'Duda', package: '0', paid: '1', payment_method: 'Pix' }, user)).status, 303);
