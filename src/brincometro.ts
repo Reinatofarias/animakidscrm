@@ -108,6 +108,14 @@ export async function deleteSession(id: number) {
   await db.run('DELETE FROM play_sessions WHERE id=? AND finance_entry_id IS NULL', id);
 }
 
+/**
+ * Regra de cobrança: só passa para o próximo minuto a partir de 35 segundos (10m34s = 10 min; 10m35s = 11 min).
+ * A mesma conta está em public/crm.js (billedMinutes), que mostra o valor com o tempo correndo.
+ */
+const roundUpFrom = 35;
+export const billedMinutes = (seconds: number) => Math.floor((Math.max(0, seconds) + 60 - roundUpFrom) / 60);
+const billedMinutesSql = (seconds: string) => `floor((greatest(${seconds}, 0) + ${60 - roundUpFrom}) / 60)`;
+
 /** Tempo pausado agora, para somar ao retomar ou encerrar. */
 const pausedNow = 'coalesce(now() - paused_at, interval \'0\')';
 
@@ -121,12 +129,12 @@ export async function changeSession(id: number, action: 'encerrar' | 'mais' | 'p
   if (!session) throw Object.assign(new Error('Sessão não encontrada.'), { status: 404 });
   if (session.stopped_at) return;
   if (action === 'encerrar') {
-    // Em aberto: os minutos viram o tempo brincado (sem as pausas, arredondado para cima) e o valor sai proporcional.
-    // Saiu antes do tempo com devolução: cobra só o proporcional ao que brincou e guarda quanto foi devolvido.
+    // Em aberto: os minutos viram o tempo brincado (sem as pausas, pela regra dos 35 segundos, no mínimo 1) e o valor sai proporcional.
+    // Saiu antes do tempo com devolução: cobra só os minutos brincados (mesma regra) e guarda quanto foi devolvido.
     const seconds = `(extract(epoch FROM now() - started_at) - paused_seconds - extract(epoch FROM ${pausedNow}))`;
-    const played = `greatest(1, least(600, ceil(${seconds} / 60)))::int`;
+    const played = `greatest(1, least(600, ${billedMinutesSql(seconds)}))::int`;
     const refund = fields.refund === '1' && !session.open_ended && Number(session.price_cents) > 0;
-    const keep = `least(price_cents, round(price_cents::numeric / minutes * greatest(${seconds}, 0) / 60)::bigint)`;
+    const keep = `least(price_cents, round(price_cents::numeric / minutes * ${billedMinutesSql(seconds)})::bigint)`;
     await db.run(`UPDATE play_sessions SET stopped_at=now(), ends_at=ends_at + ${pausedNow},
       minutes=CASE WHEN open_ended THEN ${played} ELSE minutes END,
       refunded_cents=CASE WHEN ? THEN price_cents - ${keep} ELSE 0 END,
@@ -153,7 +161,7 @@ export async function changeSession(id: number, action: 'encerrar' | 'mais' | 'p
   // Correndo: soma a partir do término. Se o tempo já tinha acabado, o que passou do limite entra no total
   // (contratou 5, brincou 7, +10 = 17 min) e os minutos novos contam a partir de agora. Pausado: soma ao que faltava quando parou.
   const reference = 'coalesce(paused_at, now())';
-  const overtime = `round(greatest(extract(epoch FROM ${reference} - ends_at), 0) / 60)::int`;
+  const overtime = `${billedMinutesSql(`extract(epoch FROM ${reference} - ends_at)`)}::int`;
   await db.run(`UPDATE play_sessions SET minutes=least(minutes + ${overtime} + ?, 600), price_cents=price_cents+?,
     ends_at=greatest(ends_at, ${reference}) + make_interval(mins => ?) WHERE id=? AND stopped_at IS NULL`, extra, added, extra, id);
 }
@@ -162,7 +170,7 @@ export async function changeSession(id: number, action: 'encerrar' | 'mais' | 'p
 export const sessionsOf = (day: string) => db.all(`SELECT p.*, o.contact_name AS event_name, u.name AS user_name,
     extract(epoch FROM p.ends_at) * 1000 AS ends_ms,
     (extract(epoch FROM p.started_at) + p.paused_seconds) * 1000 AS counted_from_ms,
-    round(extract(epoch FROM p.ends_at - p.paused_at)) AS paused_left,
+    ceil(extract(epoch FROM p.ends_at - p.paused_at)) AS paused_left,
     (extract(epoch FROM coalesce(p.stopped_at, now()) - p.started_at) - p.paused_seconds
       - CASE WHEN p.stopped_at IS NULL THEN coalesce(extract(epoch FROM now() - p.paused_at), 0) ELSE 0 END) / 60 AS played
   FROM play_sessions p LEFT JOIN opportunities o ON o.id=p.opportunity_id LEFT JOIN users u ON u.id=p.user_id

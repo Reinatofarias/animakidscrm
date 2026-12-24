@@ -375,6 +375,8 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
   const clock = seconds => { const abs = Math.abs(seconds); const hours = Math.floor(abs / 3600); return (seconds < 0 ? '+' : '') + (hours ? hours + ':' : '') + pad(Math.floor(abs / 60) % (hours ? 60 : 1000)) + ':' + pad(abs % 60); };
   const span = seconds => { const s = Math.max(0, seconds); return Math.floor(s / 60) + 'm ' + pad(s % 60) + 's'; };
   const brl = cents => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  // Só passa para o próximo minuto a partir de 35 segundos. A cobrança é feita no servidor com a mesma conta (src/brincometro.ts).
+  const billedMinutes = seconds => Math.floor((Math.max(0, seconds) + 25) / 60);
   const set = (card, selector, text) => { const el = card.querySelector(selector); if (el) el.textContent = text; };
   const tick = () => {
     const now = Date.now() + offset;
@@ -382,21 +384,19 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
     list.querySelectorAll('[data-play-timer]').forEach(card => {
       // Pausado: mostra o tempo congelado, sem apitar. Correndo: calcula pelo horário de término (ou de início, no Em aberto).
       const paused = card.dataset.paused !== undefined;
-      const rate = Number(card.dataset.rate) / 60; // centavos por segundo
+      const rate = Number(card.dataset.rate); // centavos por minuto
+      const elapsed = paused ? Number(card.dataset.elapsed) : Math.max(0, Math.floor((now - Number(card.dataset.from)) / 1000));
       if (card.dataset.open !== undefined) {
-        const elapsed = paused ? Number(card.dataset.elapsed) : Math.max(0, Math.round((now - Number(card.dataset.from)) / 1000));
         card.querySelector('[data-play-left]').textContent = clock(elapsed);
         set(card, '[data-play-used]', span(elapsed));
-        if (rate) { set(card, '[data-play-money]', brl(Math.round(Math.ceil(elapsed / 60) * rate * 60))); set(card, '[data-play-value]', brl(Math.round(Math.ceil(elapsed / 60) * rate * 60))); }
+        if (rate) { const value = brl(Math.round(Math.max(1, billedMinutes(elapsed)) * rate)); set(card, '[data-play-money]', value); set(card, '[data-play-value]', value); }
         return;
       }
-      const left = paused ? Number(card.dataset.paused) : Math.round((Number(card.dataset.ends) - now) / 1000);
-      const total = Number(card.dataset.minutes) * 60;
-      const used = Math.max(0, total - left);
+      const left = paused ? Number(card.dataset.paused) : Math.ceil((Number(card.dataset.ends) - now) / 1000);
       card.querySelector('[data-play-left]').textContent = clock(left);
-      set(card, '[data-play-used]', span(used));
+      set(card, '[data-play-used]', span(elapsed));
       set(card, '[data-play-rest]', left > 0 ? span(left) : 'acabou');
-      if (rate) { const value = brl(Math.round(Math.min(used, total) * rate)); set(card, '[data-play-money]', value + ' usado'); set(card, '[data-play-value]', value); }
+      if (rate) { const value = brl(Math.round(Math.min(billedMinutes(elapsed), Number(card.dataset.minutes)) * rate)); set(card, '[data-play-money]', value + ' usado'); set(card, '[data-play-value]', value); }
       card.classList.toggle('is-ending', !paused && left > 0 && left <= 120);
       if (paused) return;
       if (left <= 0) {
