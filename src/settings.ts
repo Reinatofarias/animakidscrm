@@ -124,6 +124,10 @@ export async function saveSettings(fields: Record<string, string>) {
     }
     if (rule?.handle) clean = value.replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/\/.*$/, '');
     if (rule?.handle && clean && !/^[\w.]{1,30}$/.test(clean)) return `Informe em "${rule.label}" só o nome do perfil, como animakidsfestarm.`;
+    // Um preço que não dá para entender viraria "sem cobrança" sem ninguém perceber.
+    if (key === 'play_packages') for (const [minutes, price] of pairsOf(value)) {
+      if (!/^\d{1,3}$/.test(minutes) || Number(minutes) < 1 || Number(minutes) > 600 || (price && !/^(?:R\$\s*)?\d{1,6}(?:[,.]\d{1,2})?$/.test(price))) return `Nos pacotes do Brincômetro, escreva cada linha como 30 | 18,00 (minutos | preço). Confira: "${[minutes, price].filter(Boolean).join(' | ')}".`;
+    }
     changes.push([key, clean]);
   }
   cached = null;

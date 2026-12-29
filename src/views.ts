@@ -1337,7 +1337,7 @@ export function playPage(user: User, view: PlayView) {
   const dayField = `<input type="hidden" name="dia" value="${h(day)}">`;
   const methodSelect = (selected: string) => `<select name="payment_method" aria-label="Forma de pagamento"><option value="">Forma de pagamento</option>${methods.map(item => option(item, item, selected)).join('')}</select>`;
   const startForm = `<form class="fields play-start" method="post" action="/crm/brincometro/iniciar">
-    ${view.error ? alert(view.error.message) : ''}
+    ${view.error && view.values ? alert(view.error.message) : ''}
     <div class="field-pair"><label>Nome da criança <span class="optional">(pode completar depois)</span><input name="child_name" maxlength="80" autocomplete="off" value="${h(values.child_name)}"${invalid(view.error, 'child_name')}></label>
     <label>Responsável <span class="optional">(pode completar depois)</span><input name="guardian_name" maxlength="80" autocomplete="off" value="${h(values.guardian_name)}"></label></div>
     ${events.length ? `<label>Onde a carretinha está<select name="event"><option value="">Praça, feira ou evento aberto</option>${events.map(row => option(row.id, 'Festa de ' + row.contact_name + (row.event_type ? ' · ' + row.event_type : ''), values.event)).join('')}</select></label>` : ''}
@@ -1353,6 +1353,15 @@ export function playPage(user: User, view: PlayView) {
       ${methodSelect(values.payment_method || '')}</fieldset>
     <button class="button button-primary button-block">${icon('timer')} Começar a contar</button>
     <p class="muted small-note">Se o responsável ainda não chegou, comece a contar e toque no nome no cartão para completar os dados depois.${isAdmin ? ' <a href="/crm/configuracoes#brincometro">Editar pacotes</a>' : ''}</p></form>`;
+  // Os números já saem prontos do servidor; o crm.js só os mantém andando. Assim a tela nunca fica com traços.
+  const secondsOf = (row: Row) => Math.max(0, Math.floor(Number(row.played) * 60));
+  const spanLabel = (seconds: number) => `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
+  const clockLabel = (seconds: number) => `${seconds < 0 ? '+' : ''}${String(Math.floor(Math.abs(seconds) / 60)).padStart(2, '0')}:${String(Math.abs(seconds) % 60).padStart(2, '0')}`;
+  const reais = (value: number) => (value / 100).toFixed(2).replace('.', ',');
+  const payChoice = (row: Row) => `<fieldset class="play-pay"><legend>Pagamento</legend>
+        <div class="play-pay-options"><label class="play-pay-option is-unpaid"><input type="radio" name="paid" value="0"${row.paid ? '' : ' checked'}><span>A pagar</span></label>
+        <label class="play-pay-option is-paid"><input type="radio" name="paid" value="1"${row.paid ? ' checked' : ''}><span>$ Pago</span></label></div>
+        ${methodSelect(String(row.payment_method || ''))}</fieldset>`;
   const childLabel = (row: Row) => row.child_name ? String(row.child_name) : row.band ? `Pulseira ${row.band}` : 'Criança sem nome';
   const payBadge = (row: Row) => row.paid ? `<span class="play-pay-badge is-paid">$ Pago${row.payment_method ? ` <small>${h(row.payment_method)}</small>` : ''}</span>` : `<span class="play-pay-badge is-unpaid">A pagar</span>`;
   // Pago / A pagar (e a forma) enquanto não foi lançado no Financeiro.
@@ -1373,19 +1382,28 @@ export function playPage(user: User, view: PlayView) {
     const minutes = Number(row.minutes);
     // Centavos por minuto: no pacote, o preço dividido pelos minutos; Em aberto, o valor das Configurações.
     const rate = openEnded ? openRate : minutes ? Number(row.price_cents) / minutes : 0;
+    const used = secondsOf(row);
+    const billed = openEnded ? Math.max(1, billedMinutes(used)) : Math.min(billedMinutes(used), minutes);
+    const value = money(Math.round(billed * rate));
+    const left = paused ? Number(row.paused_left) : Math.ceil((Number(row.ends_ms) - Date.now()) / 1000);
+    const early = !openEnded && billedMinutes(used) < minutes;
     const editForm = `<details class="play-edit" data-play-edit${edit ? ' open' : ''}><summary>${icon('edit')} ${missing ? 'Completar dados' : 'Editar dados'}</summary>
       <form class="fields play-sheet" method="post" action="/crm/brincometro/${h(row.id)}/dados"><strong class="play-finish-title">Dados de ${h(childLabel(row))}</strong>${edit ? alert(edit.error.message!) : ''}
       <label>Nome da criança<input name="child_name" maxlength="80" autocomplete="off" value="${h(data.child_name)}"${invalid(edit?.error, 'child_name')}></label>
       <label>Responsável<input name="guardian_name" maxlength="80" autocomplete="off" value="${h(data.guardian_name)}"></label>
       <small class="muted">O tempo continua contando enquanto você edita.</small>
       <div class="play-sheet-actions"><button type="button" class="button button-ghost small" data-play-close>Cancelar</button><button class="button button-primary small">${icon('check')} Salvar dados</button></div></form></details>`;
-    // Finalizar: resumo do tempo e do valor; com devolução, cobra só o proporcional ao que brincou.
+    // Finalizar: resumo do tempo e do valor; quem saiu antes do tempo exige escolher entre só o tempo usado e o pacote inteiro.
     const finish = `<details class="play-finish" data-play-finish><summary class="button button-primary small">${icon('check')} Finalizar</summary>
       <form class="play-sheet" method="post" action="/crm/brincometro/${h(row.id)}/encerrar"><strong class="play-finish-title">Finalizar o tempo de ${h(childLabel(row))}?</strong>
       <dl class="play-summary">${openEnded ? '<dt>Pacote</dt><dd>Em aberto</dd>' : `<dt>Tempo contratado</dt><dd>${minutes} min</dd>`}
-        <dt>Tempo utilizado</dt><dd data-play-used>--</dd>${openEnded ? '' : '<dt>Tempo restante</dt><dd data-play-rest>--</dd>'}
-        ${rate ? `${openEnded ? '' : `<dt>Valor do pacote</dt><dd>${money(row.price_cents)}</dd>`}<dt>${openEnded ? 'Valor a cobrar' : 'Valor proporcional usado'}</dt><dd data-play-value>--</dd>` : ''}</dl>
-      ${rate && !openEnded ? '<label class="check"><input type="checkbox" name="refund" value="1"> Houve devolução de dinheiro <small class="muted">(cobra só o proporcional)</small></label>' : ''}
+        <dt>Tempo utilizado</dt><dd data-play-used>${spanLabel(used)}</dd>${openEnded ? '' : `<dt>Tempo restante</dt><dd data-play-rest>${left > 0 ? spanLabel(left) : 'acabou'}</dd>`}
+        ${rate ? `${openEnded ? '' : `<dt>Valor do pacote</dt><dd>${money(row.price_cents)}</dd>`}${openEnded ? `<dt>Valor a cobrar</dt><dd data-play-value>${value}</dd>` : ''}` : ''}</dl>
+      ${rate && !openEnded ? `<fieldset class="choice-cards play-charge" data-play-early${early ? '' : ' hidden disabled'}><legend>Saiu antes do tempo. Quanto cobrar?</legend>
+        <label class="choice-card"><input type="radio" name="charge" value="proportional" required><span><strong>Só o tempo usado</strong><small><span data-play-value>${value}</span> (<span data-play-billed>${billed}</span> min)</small></span></label>
+        <label class="choice-card"><input type="radio" name="charge" value="full" required><span><strong>Pacote inteiro</strong><small>${money(row.price_cents)} (${minutes} min)</small></span></label></fieldset>` : ''}
+      ${rate ? '' : `<label>Valor cobrado <span class="optional">(este registro está sem valor; vazio = sem cobrança)</span><span class="money-input"><span>R$</span><input name="price" inputmode="decimal" maxlength="10" placeholder="0,00"></span></label>`}
+      ${payChoice(row)}
       <div class="play-sheet-actions"><button type="button" class="button button-ghost small" data-play-close>Cancelar</button><button class="button button-primary small">${icon('check')} Finalizar</button></div></form></details>`;
     return `<li class="play-card${paused ? ' is-paused' : ''}${openEnded ? ' is-open' : ''}" data-play-timer data-ends="${h(Math.round(Number(row.ends_ms)))}" data-minutes="${h(minutes)}" data-rate="${h(rate)}"${openEnded ? ' data-open' : ''} data-from="${h(Math.round(Number(row.counted_from_ms)))}"${paused ? ` data-paused="${h(Math.round(Number(row.paused_left)))}" data-elapsed="${h(Math.floor(Number(row.played) * 60))}"` : ''} data-name="${h(childLabel(row))}">
       <div class="play-top">${payBadge(row)}
@@ -1396,22 +1414,40 @@ export function playPage(user: User, view: PlayView) {
           ${row.guardian_phone ? `<a class="play-menu-item" href="${wa(row.guardian_phone)}?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener noreferrer">${icon('chat')} Avisar responsável</a>` : ''}
           ${paymentForm(row)}${deleteForm(row)}</div></details></div>
       <div class="play-main" data-play-open><strong>${h(childLabel(row))}</strong>${missing ? '<span class="tag tag-warn">Dados pendentes</span>' : ''}<small>${h(where(row))}${row.guardian_name ? ' · ' + h(row.guardian_name) : ''}</small></div>
-      <div class="play-clock"><strong data-play-left>--:--</strong><small>${paused ? 'pausado · ' : ''}${openEnded ? 'em aberto' : `de ${h(minutes)} min`}</small></div>
-      <div class="play-money">${rate ? `<span data-play-money>--</span>` : '<span class="muted">sem cobrança</span>'}${!openEnded && Number(row.price_cents) ? `<strong>Total: ${money(row.price_cents)}</strong>` : ''}</div>
+      <div class="play-clock"><strong data-play-left>${clockLabel(openEnded ? used : left)}</strong><small>${paused ? 'pausado · ' : ''}${openEnded ? 'em aberto' : `de ${h(minutes)} min`}</small></div>
+      <div class="play-money">${rate ? `<span data-play-money>${value}${openEnded ? '' : ' usado'}</span>` : '<span class="muted">sem cobrança</span>'}${!openEnded && Number(row.price_cents) ? `<strong>Total: ${money(row.price_cents)}</strong>` : ''}</div>
       ${openEnded ? '' : `<form class="play-extras" method="post" action="/crm/brincometro/${h(row.id)}/mais" aria-label="Mais tempo para ${h(childLabel(row))}"><span class="muted">Mais:</span>${extras.map(item => `<button class="button button-ghost small" name="extra" value="${item}">+${item} min</button>`).join('')}</form>`}
       ${finish}${editForm}</li>`;
   };
-  const history = done.length ? `<div class="table-wrap"><table class="table play-history"><thead><tr><th>Criança</th><th>Onde</th><th>Tempo</th><th>Valor</th><th>Pagamento</th>${isAdmin ? '<th><span class="sr-only">Excluir</span></th>' : ''}</tr></thead><tbody>${done.map(row => `<tr${row.finance_entry_id ? '' : ' class="is-pending"'}><td>${h(childLabel(row))}${row.guardian_name ? ` <small class="muted">(${h(row.guardian_name)})</small>` : ''}</td><td>${h(where(row))}</td>
-    <td>${row.open_ended ? h(row.minutes) : billedMinutes(Number(row.played) * 60)} ${row.open_ended ? 'min (em aberto)' : `de ${h(row.minutes)} min`}</td>
-    <td>${Number(row.price_cents) ? money(row.price_cents) : '—'}${Number(row.refunded_cents) ? ` <small class="muted">(devolvido ${money(row.refunded_cents)})</small>` : ''}</td>
-    <td>${Number(row.price_cents) ? (row.finance_entry_id ? `${icon('check')} Lançado${row.payment_method ? ' · ' + h(row.payment_method) : ''}` : `${payBadge(row)}<details class="play-row-pay"><summary>alterar</summary>${paymentForm(row)}</details>`) : '—'}</td>
-    ${isAdmin ? `<td>${deleteForm(row)}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Ninguém terminou de brincar ainda.</p>';
-  const launch = pending.length ? `<div class="play-launch"><p class="small-note muted">Confira a lista abaixo antes de lançar.${isAdmin ? ' Testes ou registros errados: use Excluir na linha.' : ' Testes ou registros errados: peça a um administrador para excluir.'} Só entra o que está marcado como Pago.</p>${pending.map(row => `<div class="play-launch-row">${Number(row.total) ? `<form method="post" action="/crm/brincometro/lancar">${dayField}<input type="hidden" name="event" value="${h(row.opportunity_id ?? '')}">
+  // Corrigir: tempo, valor e pagamento de quem já saiu. O proporcional sugerido usa o preço do pacote contratado.
+  const fixForm = (row: Row) => {
+    if (!isAdmin) return '';
+    const contracted = Number(row.minutes);
+    const played = row.open_ended ? contracted : billedMinutes(secondsOf(row));
+    const full = Number(row.price_cents) + Number(row.refunded_cents);
+    const rate = row.open_ended ? openRate : (full || packages.find(item => item.minutes === contracted)?.cents || 0) / contracted;
+    const limit = row.open_ended ? 600 : contracted;
+    const launched = Boolean(row.finance_entry_id);
+    return `<details class="play-finish play-fix" data-play-fix><summary class="button button-ghost small">${icon('edit')} Corrigir</summary>
+      <form class="fields play-sheet" method="post" action="/crm/brincometro/${h(row.id)}/corrigir" data-fix-rate="${h(rate)}" data-fix-limit="${limit}">${dayField}<strong class="play-finish-title">Corrigir ${h(childLabel(row))}</strong>
+      <p class="muted small-note">${row.open_ended ? 'Pacote Em aberto.' : `Contratou ${contracted} min${full ? ' por ' + money(full) : ', sem valor'}.`}</p>
+      <label>Tempo brincado (minutos)<input name="minutes" type="number" min="0" max="600" inputmode="numeric" required value="${played}"></label>
+      <label>Valor cobrado<span class="money-input"><span>R$</span><input name="price" inputmode="decimal" maxlength="10" placeholder="0,00" value="${Number(row.price_cents) ? reais(Number(row.price_cents)) : ''}"></span></label>
+      ${rate ? `<button type="button" class="button button-ghost small" data-fix-use>Usar proporcional: <span data-fix-value>${money(Math.round(Math.min(played, limit) * rate))}</span></button>` : ''}
+      ${launched ? `<input type="hidden" name="paid" value="${row.paid ? '1' : '0'}"><input type="hidden" name="payment_method" value="${h(row.payment_method)}"><p class="muted small-note">Já lançado no Financeiro: se o valor mudar, o lançamento é ajustado junto. Para mudar o pagamento, apague o lançamento antes.</p>` : payChoice(row)}
+      <div class="play-sheet-actions"><button type="button" class="button button-ghost small" data-play-close>Cancelar</button><button class="button button-primary small">${icon('check')} Salvar correção</button></div></form></details>`;
+  };
+  const history = done.length ? `<div class="table-wrap"><table class="table play-history"><thead><tr><th>Criança</th><th>Onde</th><th>Tempo</th><th>Valor</th><th>Pagamento</th>${isAdmin ? '<th><span class="sr-only">Corrigir ou excluir</span></th>' : ''}</tr></thead><tbody>${done.map(row => `<tr${row.finance_entry_id ? '' : ' class="is-pending"'}><td>${h(childLabel(row))}${row.guardian_name ? ` <small class="muted">(${h(row.guardian_name)})</small>` : ''}</td><td>${h(where(row))}</td>
+    <td>${row.open_ended ? h(row.minutes) : billedMinutes(secondsOf(row))} ${row.open_ended ? 'min (em aberto)' : `de ${h(row.minutes)} min`}</td>
+    <td>${Number(row.price_cents) ? money(row.price_cents) : 'Sem valor'}${Number(row.refunded_cents) ? ` <small class="muted">(proporcional; pacote de ${money(Number(row.price_cents) + Number(row.refunded_cents))})</small>` : ''}</td>
+    <td>${Number(row.price_cents) ? (row.finance_entry_id ? `${icon('check')} Lançado${row.payment_method ? ' · ' + h(row.payment_method) : ''}` : `${payBadge(row)}${isAdmin ? '' : `<details class="play-row-pay"><summary>Alterar pagamento</summary>${paymentForm(row)}</details>`}`) : 'Sem cobrança'}</td>
+    ${isAdmin ? `<td class="play-row-actions">${fixForm(row)}${deleteForm(row)}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Ninguém terminou de brincar ainda.</p>';
+  const launch = pending.length ? `<div class="play-launch"><p class="small-note muted">Confira a lista abaixo antes de lançar.${isAdmin ? ' Valor, tempo ou pagamento errado: use Corrigir. Testes: use Excluir.' : ' Registro errado: peça a um administrador para corrigir ou excluir.'} Só entra o que está marcado como Pago.</p>${pending.map(row => `<div class="play-launch-row">${Number(row.total) ? `<form method="post" action="/crm/brincometro/lancar">${dayField}<input type="hidden" name="event" value="${h(row.opportunity_id ?? '')}">
     <button class="button button-ghost small">${icon('wallet')} Lançar ${money(row.total)} no Financeiro</button></form>` : ''}<small class="muted">${h(row.event_name ? 'Festa de ' + row.event_name : row.place || 'Avulso')} · ${h(row.children)} ${Number(row.children) === 1 ? 'criança paga' : 'crianças pagas'}${Number(row.unpaid) ? ` · <span class="text-warn">${h(row.unpaid)} a pagar (${money(row.unpaid_total)})</span>` : ''}</small></div>`).join('')}</div>` : '';
   const shift = (delta: number) => new Date(Date.parse(day + 'T12:00:00Z') + delta * 86_400_000).toISOString().slice(0, 10);
   return layout('Brincômetro', `${pageHead('Brincômetro', isToday ? 'Tempo de cada criança na carretinha. O celular apita e vibra quando o tempo acaba.' : 'Histórico de ' + date(day), `<form class="day-picker" method="get" action="/crm/brincometro"><a class="button button-ghost small" href="/crm/brincometro?dia=${shift(-1)}" aria-label="Dia anterior">‹</a><input type="date" name="dia" value="${h(day)}" data-autosubmit aria-label="Escolher o dia">${isToday ? '' : `<a class="button button-ghost small" href="/crm/brincometro?dia=${shift(1)}" aria-label="Próximo dia">›</a>`}</form>`)}
   ${view.message ? `<p class="notice" role="status">${h(view.message)}</p>` : ''}
-  ${view.error && !isToday ? alert(view.error.message) : ''}
+  ${view.error && !view.values ? alert(view.error.message) : ''}
   <nav class="play-tabs" aria-label="Seções do Brincômetro"><a href="#brincando">${icon('timer')} Painel${open.length ? ` <span class="count">${open.length}</span>` : ''}</a>${isToday ? `<a href="#nova">${icon('plus')} Nova criança</a>` : ''}<a href="#finalizados">${icon('check')} Finalizados${done.length ? ` <span class="count">${done.length}</span>` : ''}</a></nav>
   <div class="stats play-stats">${statTile('green', 'timer', 'Brincando agora', String(open.length))}${statTile('sky', 'users', 'Crianças no dia', String(sessions.length))}${statTile('orange', 'wallet', 'Cobrado no dia', money(charged))}</div>
   <div class="play-grid">

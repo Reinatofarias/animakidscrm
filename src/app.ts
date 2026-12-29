@@ -20,7 +20,7 @@ import { getSettings, saveSettings } from './settings.ts';
 import { mailEnabled, sendMail } from './mail.ts';
 import { closingPdf, contractPdf, imageTermPdf, proposalPdf, receiptPdf, reportPdf } from './pdf.ts';
 import { daySheets, saveSheet } from './ficha.ts';
-import { changeSession, deleteSession, eventsToday, extrasOf, launchDay, openRateOf, packagesOf, sessionsOf, startSession, today as playToday, unlaunched, updatePayment, updatePeople } from './brincometro.ts';
+import { changeSession, correctSession, deleteSession, eventsToday, extrasOf, launchDay, openRateOf, packagesOf, sessionsOf, startSession, today as playToday, unlaunched, updatePayment, updatePeople } from './brincometro.ts';
 import { afterParties, contactByReferral, ensureReferralCode, markAfterParty, markReward, pendingRewards, revokedContacts } from './posfesta.ts';
 import { monthShort } from './charts.ts';
 import { revokeMarketing, setWhatsappStatus, signup } from './signup.ts';
@@ -603,7 +603,7 @@ async function route(req: IncomingMessage, res: ServerResponse) {
       }), status);
       if (method === 'GET' && path === '/crm/brincometro') {
         const asked = url.searchParams.get('dia') || '';
-        const message = url.searchParams.has('lancado') ? 'Valor lançado no Financeiro.' : url.searchParams.has('iniciado') ? 'Cronômetro iniciado.' : url.searchParams.has('dados') ? 'Dados salvos. O tempo continuou contando.' : url.searchParams.has('excluido') ? 'Registro excluído.' : url.searchParams.has('pago') ? 'Pagamento atualizado.' : '';
+        const message = url.searchParams.has('lancado') ? 'Valor lançado no Financeiro.' : url.searchParams.has('iniciado') ? 'Cronômetro iniciado.' : url.searchParams.has('dados') ? 'Dados salvos. O tempo continuou contando.' : url.searchParams.has('excluido') ? 'Registro excluído.' : url.searchParams.has('corrigido') ? 'Registro corrigido.' : url.searchParams.has('pago') ? 'Pagamento atualizado.' : '';
         return screen(validDate(asked) && asked <= playToday() ? asked : playToday(), { message, values: url.searchParams.get('evento') ? { event: url.searchParams.get('evento')!, package: '' } : undefined });
       }
       if (method === 'POST' && path === '/crm/brincometro/iniciar') {
@@ -663,6 +663,20 @@ async function route(req: IncomingMessage, res: ServerResponse) {
           return screen(day, { error: { message: error.message, field: error.field } }, 422);
         }
         return redirect(res, `/crm/brincometro?dia=${day}&pago=1`);
+      }
+      // Corrigir um registro finalizado (tempo, valor e pagamento): só administrador, pelo mesmo motivo da exclusão.
+      const fix = path.match(/^\/crm\/brincometro\/([1-9][0-9]{0,14})\/corrigir$/);
+      if (fix && method === 'POST') {
+        if (user.role !== 'admin') throw httpError(403, 'Somente administradores podem corrigir tempo e valor no Brincômetro.');
+        const fields = await form(req);
+        const day = validDate(fields.dia || '') ? fields.dia : playToday();
+        try {
+          await correctSession(Number(fix[1]), fields, user);
+        } catch (error) {
+          if (!(error instanceof FormError)) throw error;
+          return screen(day, { error: { message: error.message, field: error.field } }, 422);
+        }
+        return redirect(res, `/crm/brincometro?dia=${day}&corrigido=1#finalizados`);
       }
       const change = path.match(/^\/crm\/brincometro\/([1-9][0-9]{0,14})\/(encerrar|mais|pausar|retomar)$/);
       if (change && method === 'POST') {

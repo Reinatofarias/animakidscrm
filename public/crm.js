@@ -396,7 +396,10 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
       card.querySelector('[data-play-left]').textContent = clock(left);
       set(card, '[data-play-used]', span(elapsed));
       set(card, '[data-play-rest]', left > 0 ? span(left) : 'acabou');
-      if (rate) { const value = brl(Math.round(Math.min(billedMinutes(elapsed), Number(card.dataset.minutes)) * rate)); set(card, '[data-play-money]', value + ' usado'); set(card, '[data-play-value]', value); }
+      if (rate) { const value = brl(Math.round(Math.min(billedMinutes(elapsed), Number(card.dataset.minutes)) * rate)); set(card, '[data-play-money]', value + ' usado'); set(card, '[data-play-value]', value); set(card, '[data-play-billed]', String(billedMinutes(elapsed))); }
+      // Saiu antes do tempo: a escolha do valor aparece (e é obrigatória) só enquanto falta tempo.
+      const early = card.querySelector('[data-play-early]');
+      if (early) early.hidden = early.disabled = billedMinutes(elapsed) >= Number(card.dataset.minutes);
       card.classList.toggle('is-ending', !paused && left > 0 && left <= 120);
       if (paused) return;
       if (left <= 0) {
@@ -448,6 +451,20 @@ document.querySelectorAll('[data-photo-upload]').forEach(formEl => {
     location.reload();
   }, 60000);
 })();
+
+// Brincômetro, Finalizados: janela de Corrigir, com o valor proporcional acompanhando o tempo digitado.
+document.querySelectorAll('[data-play-fix]').forEach(sheet => {
+  const form = sheet.querySelector('form');
+  const cents = () => Math.round(Math.min(Math.max(0, Number(form.elements.minutes.value) || 0), Number(form.dataset.fixLimit)) * Number(form.dataset.fixRate));
+  const shown = form.querySelector('[data-fix-value]');
+  form.elements.minutes.addEventListener('input', () => { if (shown) shown.textContent = (cents() / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); });
+  form.querySelector('[data-fix-use]')?.addEventListener('click', () => { form.elements.price.value = (cents() / 100).toFixed(2).replace('.', ','); });
+  // Cancelar ou tocar no fundo escuro fecha sem salvar.
+  sheet.addEventListener('click', event => {
+    if (event.target.closest('[data-play-close]')) { form.reset(); sheet.open = false; }
+    else if (sheet.open && !event.target.closest('.play-sheet, summary')) sheet.open = false;
+  });
+});
 
 // Empresa e marca: a prévia e o sistema mudam de cor enquanto a cor é escolhida.
 document.querySelectorAll('[data-brand-color]').forEach(input => input.addEventListener('input', () => {
