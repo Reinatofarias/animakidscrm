@@ -1432,6 +1432,12 @@ dialog.modal { scroll-margin-top: 5rem; }
 .play-finish dl.play-summary { display: grid; grid-template-columns: 1fr auto; gap: .3rem .8rem; margin: 0; font-size: .88rem; }
 .play-finish .play-summary dt { grid-column: 1; margin: 0; font-weight: 600; }
 .play-finish .play-summary dd { grid-column: 2;  margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.play-charge { grid-template-columns: 1fr 1fr; }
+.play-charge[hidden] { display: none; }
+.play-fix > summary { width: auto; }
+.play-row-actions { white-space: nowrap; }
+.play-row-actions .play-sheet { white-space: normal; }
+.play-row-actions .play-delete { margin-top: .5rem; white-space: normal; }
 .play-edit { border-top: 1px dashed #E4E7EC; padding-top: .4rem; text-align: left; }
 .play-edit > summary { cursor: pointer; font-size: .8rem; font-weight: 600; color: var(--c-muted); list-style: none; display: inline-flex; align-items: center; gap: .3rem; }
 .play-edit > summary::-webkit-details-marker { display: none; }
@@ -1460,6 +1466,23 @@ dialog.modal { scroll-margin-top: 5rem; }
 .play-history .play-delete { border: 0; padding: 0; }
 .play-history .play-delete > summary { padding: 0; }
 .play-history .play-delete .icon { color: #B42318; }
+.play-history .play-sheet .button .icon { color: inherit; }
+/* No celular cada criança vira um bloco: pagamento e Corrigir ficam à vista, sem arrastar a tabela para o lado. */
+@media (max-width: 700px) {
+  .play-history, .play-history tbody { display: block; }
+  .play-history thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .play-history tr { display: grid; grid-template-columns: 1fr auto; gap: .15rem .8rem; padding: .75rem 0; border-bottom: 1px solid #EEF0F5; }
+  .play-history tr:last-child { border-bottom: 0; }
+  .play-history td { display: block; padding: 0; border: 0; }
+  .play-history td:nth-child(1) { font-weight: 600; }
+  .play-history td:nth-child(2) { grid-column: 1; color: var(--c-muted); font-size: .85rem; }
+  .play-history td:nth-child(3) { grid-column: 1; font-size: .85rem; }
+  .play-history td:nth-child(4) { grid-column: 2; grid-row: 1; text-align: right; font-weight: 600; }
+  .play-history td:nth-child(4) small { display: block; max-width: 11rem; }
+  .play-history td:nth-child(5) { grid-column: 2; grid-row: 2 / span 2; justify-self: end; text-align: right; font-size: .85rem; }
+  .play-history td.play-row-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; margin-top: .4rem; }
+  .play-row-actions .play-delete { margin-top: 0; }
+}
 .play-row-pay > summary { cursor: pointer; font-size: .75rem; color: var(--c-muted); }
 .play-row-pay .play-pay-form { border: 0; min-width: 10rem; }
 .play-fab { position: fixed; right: 1.1rem; bottom: calc(5.2rem + env(safe-area-inset-bottom)); z-index: 20; display: none; place-items: center; width: 3.4rem; height: 3.4rem; border-radius: 50%; background: #F97316; color: #fff !important; box-shadow: 0 6px 16px rgba(249, 115, 22, .4); }
