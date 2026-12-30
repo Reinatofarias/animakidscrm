@@ -5,7 +5,7 @@ import { validDate } from './crm.ts';
 
 export const methods = ['Pix', 'Dinheiro', 'Cartão', 'Transferência', 'Boleto'];
 export const incomeCategories = ['Sinal', 'Parcela', 'Pagamento final', 'Outro recebimento'];
-export const expenseCategories = ['Combustível', 'Equipe/monitores', 'Manutenção', 'Marketing', 'Taxas', 'Outra despesa'];
+export const expenseCategories = ['Combustível', 'Alimentação', 'Equipe/monitores', 'Manutenção', 'Marketing', 'Taxas', 'Outra despesa'];
 
 /** "1.200,50" ou "1200.50" → centavos. */
 export function toCents(text: string) {

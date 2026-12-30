@@ -176,6 +176,9 @@ test('orçamento, atribuição, funil, agenda e autenticação', { timeout: 3000
   for (const expected of ['Recebido no mês', 'R$ 300,00', 'R$ 80,50', 'R$ 219,50', 'Carla Agenda']) assert.ok(finance.includes(expected), 'Resumo sem ' + expected);
   assert.equal((await post('/crm/financeiro', { kind: 'out', amount: '50', paid_on: '2027-03-15', category: 'Marketing' }, attendant)).status, 403);
   assert.equal((await post('/crm/financeiro', { kind: 'out', amount: '50', paid_on: '2027-03-15', category: 'Marketing' }, admin)).status, 303);
+  // Alimentação é categoria própria (não cai em "Outra despesa").
+  assert.equal((await post('/crm/financeiro', { kind: 'out', amount: '35', paid_on: '2027-05-15', category: 'Alimentação' }, admin)).status, 303);
+  assert.ok(await one("DELETE FROM finance_entries WHERE category='Alimentação' AND kind='out' AND amount_cents=3500 RETURNING id"));
   const financeCsv = await request('/crm/financeiro/exportar.csv?mes=2027-03', { headers: { Cookie: admin } });
   assert.match(await financeCsv.text(), /Marketing;-50,00/);
   const entryId = (await one("SELECT id FROM finance_entries WHERE category='Combustível'")).id;
